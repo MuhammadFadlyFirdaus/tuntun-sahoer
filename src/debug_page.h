@@ -42,6 +42,11 @@ ul{list-style:none;margin:0 0 10px;padding:0}
 li{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--rule)}
 li:first-child{border-top:0}
 .empty{color:var(--muted)}
+.hint{margin:0 0 10px;color:var(--muted);font-size:14px;max-width:60ch}
+button{font:inherit;font-weight:600;color:#fff;background:var(--floor);border:0;border-radius:10px;
+  padding:12px 18px;min-height:44px;margin-bottom:12px}
+button:disabled{background:var(--muted)}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.strip{transition:none}}
 </style>
 </head>
@@ -65,6 +70,20 @@ li:first-child{border-top:0}
       <div><dt>Floor learned</dt><dd id="baseline">–</dd></div>
       <div><dt>Echo</dt><dd id="sensor">–</dd></div>
       <div><dt>Button</dt><dd id="button">–</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Record sensor data</h2>
+    <p class="hint">Hold the device still, then record. The file goes to your Downloads; send it for diagnosis.</p>
+    <button id="rec" type="button">Record 20 seconds</button>
+    <dl id="recsum" hidden>
+      <div><dt>Readings</dt><dd id="r-n">–</dd></div>
+      <div><dt>No echo</dt><dd id="r-none">–</dd></div>
+      <div><dt>Noisy pulses</dt><dd id="r-noisy">–</dd></div>
+      <div><dt>Raw min–max</dt><dd id="r-range">–</dd></div>
+      <div><dt>Big jumps</dt><dd id="r-jumps">–</dd></div>
+      <div><dt>Hazard time</dt><dd id="r-hz">–</dd></div>
     </dl>
   </section>
 
@@ -219,6 +238,42 @@ li:first-child{border-top:0}
       $('strip').className = 'strip offline'; $('hz').textContent = 'Board not reachable'; $('dist').textContent = 'Check Wi-Fi';
     } finally { clearTimeout(timer); inflight = false; }
   }
+
+  // ---- recorder: every raw ultrasonic cycle for 20 s, downloaded as JSON ----
+  const COLS = ['idx','t','widthUs','edges','rises','rawCm','filtCm','floorCm','speedCms','hazard','playing'];
+  const HZ_IDX = ['none','obstacle','dropoff','fast'];
+  $('rec').addEventListener('click', async () => {
+    const btn = $('rec'); btn.disabled = true;
+    let after = 0, rows = [];
+    try { after = (await (await fetch('/raw?after=0', {cache:'no-store'})).json()).next; } catch (e) {}
+    const start = Date.now(), status0 = last;
+    while (Date.now() - start < 20000) {
+      btn.textContent = `Recording… ${Math.ceil((20000 - (Date.now() - start)) / 1000)} s`;
+      try {
+        const j = await (await fetch(`/raw?after=${after}`, {cache:'no-store'})).json();
+        rows.push(...j.s); after = j.next;
+      } catch (e) {}
+      await new Promise(r => setTimeout(r, 400));
+    }
+    const file = {device:'tuntun-sahoer', recordedAt:new Date().toISOString(), columns:COLS, status:status0, samples:rows};
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(file)], {type:'application/json'}));
+    a.download = `tuntun-sensor-${Date.now()}.json`; document.body.appendChild(a); a.click(); a.remove();
+    // on-page summary
+    const n = rows.length, raw = rows.map(r => r[5]), valid = raw.filter(v => v >= 0);
+    const noisy = rows.filter(r => r[3] > 2 || r[4] > 1).length;
+    let jumps = 0; for (let i = 1; i < valid.length; i++) if (Math.abs(valid[i] - valid[i-1]) > 30) jumps++;
+    const hz = {}; rows.forEach(r => hz[HZ_IDX[r[9]]] = (hz[HZ_IDX[r[9]]] || 0) + 1);
+    const pct = v => n ? `${Math.round(v * 100 / n)}%` : '–';
+    $('r-n').textContent = n;
+    $('r-none').textContent = pct(n - valid.length);
+    $('r-noisy').textContent = pct(noisy);
+    $('r-range').textContent = valid.length ? `${Math.min(...valid)}–${Math.max(...valid)} cm` : 'none';
+    $('r-jumps').textContent = jumps;
+    $('r-hz').textContent = Object.entries(hz).map(([k, v]) => `${k} ${pct(v)}`).join(', ');
+    $('recsum').hidden = false;
+    btn.disabled = false; btn.textContent = 'Record 20 seconds';
+  });
 
   function frame() { drawOverlay(last); drawTape(last); requestAnimationFrame(frame); }
   setInterval(poll, 200); poll(); requestAnimationFrame(frame);

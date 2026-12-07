@@ -14,6 +14,7 @@
 #include "debug_page.h"
 #include "detector.h"
 #include "frame_share.h"
+#include "raw_log.h"
 #include "shared_state.h"
 #include "telemetry.h"
 
@@ -67,6 +68,30 @@ esp_err_t statusHandler(httpd_req_t* req) {
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, json, n);
+}
+
+// GET /raw?after=N -> {"next":M,"s":[[idx,t,widthUs,edges,rises,rawCm,filtCm,floorCm,speedCms,hazard,playing],...]}
+esp_err_t rawHandler(httpd_req_t* req) {
+  static RawSample samples[120];
+  static char out[120 * 64 + 64];
+  uint32_t after = 0;
+  char q[32], v[16];
+  if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK && httpd_query_key_value(q, "after", v, sizeof v) == ESP_OK)
+    after = strtoul(v, nullptr, 10);
+  size_t n = rawLogSince(after, samples, 120);
+  size_t pos = 0;
+  uint32_t next = n ? samples[n - 1].idx : after;
+  pos += snprintf(out + pos, sizeof out - pos, "{\"next\":%lu,\"s\":[", (unsigned long)next);
+  for (size_t i = 0; i < n && pos < sizeof out - 80; i++) {
+    const RawSample& r = samples[i];
+    pos += snprintf(out + pos, sizeof out - pos, "%s[%lu,%lu,%lu,%u,%u,%d,%d,%d,%d,%u,%u]", i ? "," : "",
+                    (unsigned long)r.idx, (unsigned long)r.t, (unsigned long)r.widthUs, r.edges, r.rises, r.rawCm,
+                    r.filtCm, r.floorCm, r.speedCms, r.hazard, r.playing);
+  }
+  pos += snprintf(out + pos, sizeof out - pos, "]}");
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  return httpd_resp_send(req, out, pos);
 }
 
 esp_err_t sendPart(httpd_req_t* req, const uint8_t* jpg, size_t len) {
@@ -133,6 +158,8 @@ void debugWebBegin() {
     httpd_uri_t status = {"/status", HTTP_GET, statusHandler, nullptr};
     httpd_register_uri_handler(web, &page);
     httpd_register_uri_handler(web, &status);
+    httpd_uri_t raw = {"/raw", HTTP_GET, rawHandler, nullptr};
+    httpd_register_uri_handler(web, &raw);
   }
   if (httpd_handle_t cam = startServer(81, 32769)) {
     httpd_uri_t stream = {"/stream", HTTP_GET, streamHandler, nullptr};

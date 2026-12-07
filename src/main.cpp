@@ -10,6 +10,7 @@
 #include "camera.h"
 #include "frame_share.h"
 #include "debug_web.h"
+#include "raw_log.h"
 
 std::atomic<float> g_distanceM{-1.0f};
 std::atomic<uint8_t> g_hazard{0};
@@ -31,6 +32,9 @@ void setup() {
   if (isr != ESP_OK && isr != ESP_ERR_INVALID_STATE) Serial.printf("GPIO ISR service failed: 0x%x\n", isr);
 
   if (!audioBegin()) Serial.println("audio init failed");
+#if TS_DEBUG_WEB
+  rawLogBegin();
+#endif
   ultrasonicBegin();  // says "siap" once the floor distance is learned
   if (!detectorBegin()) Serial.println("detector init failed: camera announcements off");
 #if TS_DEBUG_WEB

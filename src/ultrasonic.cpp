@@ -10,6 +10,7 @@
 #include "config.h"
 #include "hazard.h"
 #include "phrase.h"
+#include "raw_log.h"
 #include "shared_state.h"
 #include "telemetry.h"
 
@@ -21,12 +22,17 @@ TaskHandle_t gTask = nullptr;
 volatile int64_t gRiseUs = 0;
 volatile int64_t gFallUs = 0;
 volatile bool gArmed = false;
+volatile uint8_t gEdges = 0;   // diagnostics: all ECHO edges this cycle
+volatile uint8_t gRises = 0;   // diagnostics: rising edges while armed
+uint32_t gLastWidthUs = 0;
 
 void IRAM_ATTR onEcho(void*) {
   int64_t now = esp_timer_get_time();
+  if (gEdges < 255) gEdges++;
   if (!gArmed) return;
   bool high = (GPIO.in >> PIN_ECHO) & 1;
   if (high) {
+    if (gRises < 255) gRises++;
     gRiseUs = now;
   } else if (gRiseUs != 0) {
     gFallUs = now;
@@ -74,6 +80,21 @@ void ultrasonicTask(void*) {
     g_baselineReady.store(s.baselineReady);
     g_sensorFailed.store(s.sensorFailed);
 
+    if (TS_DEBUG_WEB) {
+      RawSample r{};
+      r.t = now;
+      r.widthUs = gLastWidthUs;
+      r.edges = gEdges;
+      r.rises = gRises;
+      r.rawCm = raw < 0 ? -1 : (int16_t)(raw * 100);
+      r.filtCm = s.distanceM < 0 ? -1 : (int16_t)(s.distanceM * 100);
+      r.floorCm = (int16_t)(s.floorM * 100);
+      r.speedCms = (int16_t)(s.speedMps * 100);
+      r.hazard = (uint8_t)s.hazard;
+      r.playing = (uint8_t)audioNowPlaying();
+      rawLogAdd(r);
+    }
+
     if (!saidReady && s.baselineReady) {
       saidReady = true;
       ts::Phrase p = ts::singleClip("siap");
@@ -106,6 +127,9 @@ void ultrasonicTask(void*) {
 
 float ultrasonicReadM() {
   ulTaskNotifyTake(pdTRUE, 0);  // drop any stale notification
+  gEdges = 0;
+  gRises = 0;
+  gLastWidthUs = 0;
   gRiseUs = 0;
   gFallUs = 0;
   gArmed = true;
@@ -119,6 +143,7 @@ float ultrasonicReadM() {
   gArmed = false;  // ignore a late falling edge from a pulse that outlived the timeout
   if (!got || gRiseUs == 0 || gFallUs <= gRiseUs) return -1.0f;
   int64_t width = gFallUs - gRiseUs;
+  gLastWidthUs = (uint32_t)width;
   if (width > ECHO_TIMEOUT_US) return -1.0f;
   return ts::echoUsToMeters((uint32_t)width);
 }
