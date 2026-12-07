@@ -50,7 +50,7 @@ void writeSamples(size_t n) {
 bool tone(uint32_t hz, uint32_t ms) {
   const uint32_t total = AUDIO_SAMPLE_RATE * ms / 1000;
   const float step = 2.0f * (float)M_PI * hz / AUDIO_SAMPLE_RATE;
-  const float amp = 32767.0f * AUDIO_VOLUME;
+  const float amp = 32767.0f * BEEP_VOLUME;
   uint32_t i = 0;
   while (i < total) {
     size_t n = 0;
@@ -108,7 +108,7 @@ bool playClip(const char* name) {
     size_t bytes = f.read((uint8_t*)gBuf, want * 2);
     size_t n = bytes / 2;
     if (n == 0) break;
-    for (size_t k = 0; k < n; k++) gBuf[k] = (int16_t)(gBuf[k] * AUDIO_VOLUME);
+    for (size_t k = 0; k < n; k++) gBuf[k] = (int16_t)(gBuf[k] * VOICE_VOLUME);
     writeSamples(n);
     remaining -= n * 2;
     if (preemptRequested()) {

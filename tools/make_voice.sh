@@ -44,7 +44,8 @@ for entry in "${CLIPS[@]}"; do
   name="${entry%%|*}"
   text="${entry#*|}"
   say -v "$VOICE" -r "$RATE" -o "$TMP/clip.aiff" "$text"
-  afconvert -f WAVE -d LEI16@16000 -c 1 "$TMP/clip.aiff" "$OUT/$name.wav"
+  afconvert -f WAVE -d LEI16@16000 -c 1 "$TMP/clip.aiff" "$TMP/clip.wav"
+  python3 -I "$ROOT/tools/process_voice.py" "$TMP/clip.wav" "$OUT/$name.wav"  # louder, clearer on a small speaker
   echo "  $name.wav  ($text)"
 done
 echo "Done: ${#CLIPS[@]} clips in $OUT"

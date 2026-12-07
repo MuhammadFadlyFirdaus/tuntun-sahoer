@@ -15,7 +15,8 @@
 
 // ---- Audio ----
 #define AUDIO_SAMPLE_RATE 16000
-#define AUDIO_VOLUME 0.6f  // 0..1 software scale for clips and tones
+#define BEEP_VOLUME 0.6f   // 0..1 software scale for generated beeps
+#define VOICE_VOLUME 1.0f  // 0..1 software scale for voice clips (clips are pre-normalised by tools/process_voice.py)
 
 #define BEEP_OBSTACLE_HZ 1000
 #define BEEP_OBSTACLE_MS 60

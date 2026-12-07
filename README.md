@@ -112,7 +112,8 @@ All pins and values are in [`src/config.h`](src/config.h). Hazard thresholds are
 | Camera announcement | confidence ≥ 0.7 in 3 consecutive frames, same label at most every 5 s |
 | Force scan | top result ≥ 0.5, ignores cooldown |
 | Button lockout | 400 ms |
-| Volume | `AUDIO_VOLUME` 0.6 |
+| Beep volume | `BEEP_VOLUME` 0.6 |
+| Voice volume | `VOICE_VOLUME` 1.0 (clips are pre-normalised) |
 
 ## Project layout
 
