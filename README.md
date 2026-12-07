@@ -40,19 +40,37 @@ pio run                # build the firmware
 
 ## Flash the board
 
-The voice clips live in LittleFS and are uploaded separately from the firmware.
+The voice clips live in LittleFS and are uploaded separately from the firmware. Both survive moving the board.
 
-1. **Unplug the button wire from GPIO3 (U0R)** and **the ECHO wire from GPIO12**.
-2. Connect **GPIO0 to GND**, then power/reset the board.
-3. Upload:
-   ```bash
-   pio run -t upload      # firmware
-   pio run -t uploadfs    # voice clips (data/audio → LittleFS), repeat steps 2–3 if needed
-   ```
+**With the ESP32-CAM-MB programmer (recommended):** seat the ESP32-CAM on the MB and plug in USB (no GPIO0 link needed, the MB resets into the bootloader itself):
+
+```bash
+pio run -t upload      # firmware
+pio run -t uploadfs    # voice clips (data/audio -> LittleFS)
+```
+
+Then move the ESP32-CAM back to the breadboard and power it from the 5V supply.
+
+**Flashing in place on the breadboard (USB-serial adapter):**
+
+1. Unplug the button wire from GPIO3 (U0R) and the ECHO wire from GPIO12.
+2. Connect GPIO0 to GND, then power/reset the board.
+3. Run the two upload commands above.
 4. Remove the GPIO0 link, reconnect the button and ECHO wires, press reset.
-5. Watch the log (TX only, the button uses RX): `pio device monitor`
+
+**Logs:** `pio device monitor`. On the MB the sensor isn't connected, so `dist -1.00` and "drop-off" are expected there. To read logs on the breadboard, connect a USB-serial adapter's RX to **U0T (GPIO1)** and GND to GND (TX only: GPIO3 is the button).
 
 ## Power on
+
+Without a serial log, the sounds tell you what is happening:
+
+| You hear | Meaning |
+|---|---|
+| "siap" about 2 s after power-on | Sensor OK, floor learned |
+| "siap" only after ~5 s, then "awas, turunan" | No echo: check ECHO divider -> GPIO12, TRIG -> GPIO2, sensor 5V/GND |
+| "sensor jarak bermasalah" (every minute) | Still no echo after 10 s: same check |
+| Three low tones | Voice clips missing: run `pio run -t uploadfs` on the MB |
+| Silence | Check MAX98357 VIN 5V, shared grounds, SD pin not tied to GND |
 
 Stand still, facing open floor, until you hear **"siap"** (about 2 s). The device learns the floor distance in that time. If it can't (you're facing a wall, or the sensor is unplugged), it falls back to 2.0 m after 5 s. If the learned floor was wrong (someone stood in front of you) or your posture changes, it re-learns the floor once a steady new reading between 1.5 and 3.5 m holds for 3 s.
 
