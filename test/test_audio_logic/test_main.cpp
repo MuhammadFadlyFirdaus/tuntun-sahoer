@@ -1,0 +1,133 @@
+#include <stdio.h>
+#include <string.h>
+#include <unity.h>
+
+#include <vector>
+
+#include "audio_policy.h"
+#include "wav.h"
+
+using namespace ts;
+
+void setUp() {}
+void tearDown() {}
+
+// ---------- WAV ----------
+static void put32(std::vector<uint8_t>& b, uint32_t v) { for (int i = 0; i < 4; i++) b.push_back((v >> (8 * i)) & 0xff); }
+static void put16(std::vector<uint8_t>& b, uint16_t v) { b.push_back(v & 0xff); b.push_back(v >> 8); }
+static void tag(std::vector<uint8_t>& b, const char* t) { b.insert(b.end(), t, t + 4); }
+
+static std::vector<uint8_t> makeWav(uint32_t rate, uint16_t ch, uint16_t bits, uint32_t dataBytes, uint32_t extraChunkBytes = 0) {
+  std::vector<uint8_t> b;
+  tag(b, "RIFF"); put32(b, 0); tag(b, "WAVE");
+  tag(b, "fmt "); put32(b, 16); put16(b, 1); put16(b, ch); put32(b, rate);
+  put32(b, rate * ch * bits / 8); put16(b, ch * bits / 8); put16(b, bits);
+  if (extraChunkBytes) { tag(b, "FLLR"); put32(b, extraChunkBytes); b.insert(b.end(), extraChunkBytes, 0); }
+  tag(b, "data"); put32(b, dataBytes); b.insert(b.end(), dataBytes, 0);
+  return b;
+}
+
+void test_wav_basic() {
+  std::vector<uint8_t> w = makeWav(16000, 1, 16, 100);
+  WavInfo info{};
+  TEST_ASSERT_TRUE(parseWav(w.data(), w.size(), &info));
+  TEST_ASSERT_EQUAL_UINT32(16000, info.sampleRate);
+  TEST_ASSERT_EQUAL_UINT32(44, info.dataOffset);
+  TEST_ASSERT_EQUAL_UINT32(100, info.dataSize);
+}
+
+void test_wav_skips_unknown_chunks() {
+  std::vector<uint8_t> w = makeWav(16000, 1, 16, 100, 12);
+  WavInfo info{};
+  TEST_ASSERT_TRUE(parseWav(w.data(), w.size(), &info));
+  TEST_ASSERT_EQUAL_UINT32(44 + 8 + 12, info.dataOffset);
+  TEST_ASSERT_EQUAL_UINT32(100, info.dataSize);
+}
+
+void test_wav_rejects_format() {
+  WavInfo info{};
+  std::vector<uint8_t> a = makeWav(44100, 1, 16, 10), b = makeWav(16000, 2, 16, 10), c = makeWav(16000, 1, 8, 10);
+  TEST_ASSERT_FALSE(parseWav(a.data(), a.size(), &info));
+  TEST_ASSERT_FALSE(parseWav(b.data(), b.size(), &info));
+  TEST_ASSERT_FALSE(parseWav(c.data(), c.size(), &info));
+}
+
+void test_wav_truncated() {
+  std::vector<uint8_t> w = makeWav(16000, 1, 16, 100);
+  WavInfo info{};
+  TEST_ASSERT_FALSE(parseWav(w.data(), 20, &info));
+}
+
+// ---------- Preempt policy ----------
+void test_preempt_table() {
+  using K = PlayKind;
+  const K all[] = {K::Idle, K::CameraSpeech, K::PrioritySpeech, K::ObstacleBeep, K::DropOffSeq, K::FastBeep};
+  auto expect = [](K playing, K incoming) -> bool {
+    if (incoming == K::Idle) return false;
+    switch (playing) {
+      case K::Idle: return true;
+      case K::CameraSpeech: return incoming != K::CameraSpeech;
+      case K::PrioritySpeech: return incoming == K::DropOffSeq || incoming == K::FastBeep;
+      case K::ObstacleBeep: return incoming == K::DropOffSeq || incoming == K::FastBeep || incoming == K::PrioritySpeech;
+      case K::DropOffSeq: return incoming == K::FastBeep;
+      case K::FastBeep: return false;
+    }
+    return false;
+  };
+  for (K p : all)
+    for (K i : all) {
+      char msg[32];
+      snprintf(msg, sizeof msg, "playing=%d incoming=%d", (int)p, (int)i);
+      TEST_ASSERT_EQUAL_MESSAGE(expect(p, i), shouldPreempt(p, i), msg);
+    }
+}
+
+// ---------- Alert scheduler ----------
+static HazardStatus st(Hazard h, float d, bool event = false, bool failed = false) {
+  HazardStatus s{};
+  s.hazard = h; s.distanceM = d; s.dropOffEvent = event; s.sensorFailed = failed; s.baselineReady = true; s.floorM = 2.0f;
+  return s;
+}
+
+void test_sched_obstacle_cadence() {
+  AlertScheduler a;
+  TEST_ASSERT_EQUAL(AlertAction::ObstacleBeep, a.update(st(Hazard::Obstacle, 0.3f), 0));
+  TEST_ASSERT_EQUAL(AlertAction::None, a.update(st(Hazard::Obstacle, 0.3f), 40));
+  TEST_ASSERT_EQUAL(AlertAction::None, a.update(st(Hazard::Obstacle, 0.3f), 80));
+  TEST_ASSERT_EQUAL(AlertAction::ObstacleBeep, a.update(st(Hazard::Obstacle, 0.3f), 120));
+}
+
+void test_sched_fast_cadence() {
+  AlertScheduler a;
+  for (uint32_t t = 0; t <= 680; t += 40) {
+    AlertAction want = (t == 0 || t == 320 || t == 640) ? AlertAction::FastBeep : AlertAction::None;
+    TEST_ASSERT_EQUAL(want, a.update(st(Hazard::Fast, 1.0f), t));
+  }
+}
+
+void test_sched_dropoff_once() {
+  AlertScheduler a;
+  TEST_ASSERT_EQUAL(AlertAction::DropOffSeq, a.update(st(Hazard::DropOff, 2.6f, true), 0));
+  TEST_ASSERT_EQUAL(AlertAction::None, a.update(st(Hazard::DropOff, 2.6f, false), 40));
+}
+
+void test_sched_sensor_error_repeat() {
+  AlertScheduler a;
+  TEST_ASSERT_EQUAL(AlertAction::SensorError, a.update(st(Hazard::None, -1.0f, false, true), 0));
+  TEST_ASSERT_EQUAL(AlertAction::None, a.update(st(Hazard::None, -1.0f, false, true), 30000));
+  TEST_ASSERT_EQUAL(AlertAction::SensorError, a.update(st(Hazard::None, -1.0f, false, true), 60000));
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_wav_basic);
+  RUN_TEST(test_wav_skips_unknown_chunks);
+  RUN_TEST(test_wav_rejects_format);
+  RUN_TEST(test_wav_truncated);
+  RUN_TEST(test_preempt_table);
+  RUN_TEST(test_sched_obstacle_cadence);
+  RUN_TEST(test_sched_fast_cadence);
+  RUN_TEST(test_sched_dropoff_once);
+  RUN_TEST(test_sched_sensor_error_repeat);
+  return UNITY_END();
+}
