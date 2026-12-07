@@ -1,6 +1,6 @@
 # Tuntun Sahoer
 
-**Smart Assistance Hazard Offline Edge Recognition**: a wearable aid for blind users built on an AI-Thinker ESP32-CAM. It beeps for obstacles, fast-approaching objects and drop-offs (ultrasonic). It also speaks in Indonesian when the camera sees a person (*orang*), stairs (*tangga*) or an obstacle (*halangan*). Everything runs offline on the board.
+**Smart Assistance Hazard Offline Edge Recognition**: a wearable aid for blind users built on an AI-Thinker ESP32-CAM. It beeps for obstacles, fast-approaching objects and drop-offs (ultrasonic). It also speaks in Indonesian when the camera classifies the view as a person (*orang*), stairs going up (*tangga naik*) or stairs going down (*tangga turun*). Everything runs offline on the board.
 
 > **Safety:** This is an extra aid, not a replacement for a cane or guide. Test it with real users before anyone relies on it.
 
@@ -21,8 +21,8 @@ Mount the HC-SR04 **chest-high, tilted 35–40° downward** (not 15–20°). At 
 | Short beeps, faster when closer | Obstacle within 1.5 m |
 | Rapid high triple beeps | Something approaching faster than 2.5 m/s |
 | Low two-tone + "awas, turunan" | Drop-off / stairs going down |
-| "orang, kiri" / "tangga, depan" / "halangan, kanan" | Camera detection with position |
-| Button → "orang, depan, satu koma dua meter" | Force scan + distance |
+| "tangga turun" / "tangga naik" / "orang" | Camera classification (≥ 0.7 on 3 frames in a row) |
+| Button → "orang, satu koma dua meter" | Force scan (top class ≥ 0.5) + distance |
 | Button → "tidak ada apa-apa, …" | Force scan found nothing |
 | "sensor jarak bermasalah" | No ultrasonic echo for 10 s (check wiring) |
 | Three low tones instead of "siap" (or instead of a button answer) | Voice clips missing: run `pio run -t uploadfs` |
@@ -78,11 +78,14 @@ Stand still, facing open floor, until you hear **"siap"** (about 2 s). The devic
 
 Until a model is installed, the firmware runs with ultrasonic and the button only. The button answers "tidak ada apa-apa" plus the distance.
 
-1. In Edge Impulse Studio create a project named **`tuntun-sahoer`**. Upload `edge_impulse_coco.zip`; it holds 360 images at 160×160 with bounding boxes for `tangga`, `orang` and `obstacle`.
-2. Impulse: image input **160×160** (try 96×96 if it is too slow), **Object detection → FOMO**.
-3. Train, then **Deployment → Arduino library** → build, download the zip.
-4. Unzip into `lib/` so that `lib/tuntun-sahoer_inferencing/src/tuntun-sahoer_inferencing.h` exists.
-5. `pio run`. The real detector replaces the stub automatically. On boot the log says `model ready: 160x160 FOMO, 3 labels`.
+The camera runs an **image classifier** with 4 classes: `human`, `stairs_up`, `stairs_down`, `clear` (96×96 grayscale, MobileNetV2 transfer learning). The full pipeline is in [`docs/model-pipeline.md`](docs/model-pipeline.md):
+- downloading the Roboflow datasets,
+- taking real ESP32-CAM photos with the debugger,
+- sorting and balancing with `tools/dataset/prepare_dataset.py`,
+- Edge Impulse settings,
+- field calibration.
+
+In short: export the trained project as an **Arduino library**, unzip it into `lib/` so that `lib/tuntun-sahoer_inferencing/` exists, and rebuild. On boot the log says `model ready: 96x96 classifier, 4 labels`.
 
 If your Edge Impulse project has a different name, the header has a different name too. Either rename the project before exporting, or change the `__has_include(<tuntun-sahoer_inferencing.h>)` lines in `src/detector_ei.cpp` and `src/detector_stub.cpp`.
 
@@ -90,7 +93,7 @@ Better data reduces false alarms. Take more pictures **with the ESP32-CAM itself
 
 ## Web debugger (phone)
 
-A separate debug build adds a Wi-Fi network from the board and a page that shows the camera view (with the model's boxes) and live sensor data. Use it for tuning only. **Don't use the debug build as the everyday wearable**: the normal build has no Wi-Fi.
+A separate debug build adds a Wi-Fi network from the board and a page that shows the camera view (with the model's class probabilities) and live sensor data, records raw sensor data, and saves training photos. Use it for tuning only. **Don't use the debug build as the everyday wearable**: the normal build has no Wi-Fi.
 
 1. Put the ESP32-CAM on the MB and flash the debug build (voice clips are unchanged, `uploadfs` only if you changed them):
    ```bash
@@ -103,7 +106,10 @@ What the page shows:
 
 | Part | Meaning |
 |---|---|
-| Camera view | What the camera sees. The darkened sides are outside the square the model looks at. Boxes are the model's detections with confidence |
+| Camera view | What the camera sees. The darkened sides are outside the square the model looks at. The label is the top class and its probability |
+| What the model sees | Probability bars for human / stairs up / stairs down / clear |
+| Record sensor data | Records every raw ultrasonic reading for 20 s, downloads a `.json` file and shows a summary (no echo %, noisy pulses, jumps) |
+| Collect training photos | Saves the current frame as `<class>.<time>.jpg` for the dataset |
 | Coloured strip | Current hazard and distance (green clear, yellow obstacle, red drop-off, violet fast object, grey board not reachable) |
 | Range waterfall | 0–4 m across, last 10 s downward. Blue band = learned floor ± 0.25 m, dashed line = 1.5 m obstacle limit, red ticks on the right = no echo |
 | Sensor cycle | Slowest ultrasonic cycle in the last second. Should stay at or under 50 ms (red above that) |
@@ -117,7 +123,7 @@ Back to normal: flash `pio run -t upload` again.
 `data/audio/*.wav` were generated with the macOS Indonesian voice *Damayanti*:
 
 ```bash
-bash tools/make_voice.sh     # regenerate all 24 clips (macOS only)
+bash tools/make_voice.sh     # regenerate all 22 clips (macOS only)
 ```
 
 You can replace any file with your own recording of the same name. Format: 16 kHz, mono, 16-bit PCM WAV, with the audio data starting within the first 4.5 KB of the file (normal WAV files do). Run `pio run -t uploadfs` afterwards.
