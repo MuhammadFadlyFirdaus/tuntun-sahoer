@@ -69,26 +69,36 @@ esp_err_t statusHandler(httpd_req_t* req) {
   return httpd_resp_send(req, json, n);
 }
 
+esp_err_t sendPart(httpd_req_t* req, const uint8_t* jpg, size_t len) {
+  char head[96];
+  int hn = snprintf(head, sizeof head, "\r\n--tsframe\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
+                    (unsigned)len);
+  esp_err_t err = httpd_resp_send_chunk(req, head, hn);
+  if (err == ESP_OK) err = httpd_resp_send_chunk(req, (const char*)jpg, len);
+  return err;
+}
+
 esp_err_t streamHandler(httpd_req_t* req) {
-  if (!cameraReady()) {
+  static uint8_t* buf = nullptr;  // one stream at a time (port-81 server has one task)
+  if (!buf) buf = (uint8_t*)ps_malloc(kFrameMaxJpeg);
+  if (!cameraReady() || !buf) {
     httpd_resp_set_status(req, "503 Service Unavailable");
     return httpd_resp_send(req, "camera not running", HTTPD_RESP_USE_STRLEN);
   }
   httpd_resp_set_type(req, "multipart/x-mixed-replace;boundary=tsframe");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   uint32_t seq = 0;
+  size_t len = 0;
   for (;;) {
-    uint8_t* jpg = nullptr;
-    size_t len = 0;
     // Waits for a frame newer than the last one sent (never sends before the first frame exists).
-    if (!frameCopyLatest(seq, &jpg, &len, &seq, pdMS_TO_TICKS(1000))) continue;
-    char head[96];
-    int hn = snprintf(head, sizeof head, "\r\n--tsframe\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
-                      (unsigned)len);
-    esp_err_t err = httpd_resp_send_chunk(req, head, hn);
-    if (err == ESP_OK) err = httpd_resp_send_chunk(req, (const char*)jpg, len);
-    free(jpg);
-    if (err != ESP_OK) return ESP_OK;  // phone went away; free this server for the next viewer
+    // If no new frame comes within 1 s, resend the last one: that probes the socket, so a phone that
+    // left is noticed and this server is freed even when the camera has stalled.
+    bool fresh = frameCopyLatest(seq, buf, kFrameMaxJpeg, &len, &seq, pdMS_TO_TICKS(1000));
+    if (!fresh && len == 0) {
+      if (httpd_resp_send_chunk(req, "\r\n", 2) != ESP_OK) return ESP_FAIL;
+      continue;
+    }
+    if (sendPart(req, buf, len) != ESP_OK) return ESP_FAIL;  // phone went away: close the socket now
   }
 }
 

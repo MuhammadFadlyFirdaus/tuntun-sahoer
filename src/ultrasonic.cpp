@@ -1,6 +1,7 @@
 #include "ultrasonic.h"
 
 #include <Arduino.h>
+#include <driver/gpio.h>
 #include <esp_timer.h>
 #include <soc/gpio_struct.h>
 
@@ -21,7 +22,7 @@ volatile int64_t gRiseUs = 0;
 volatile int64_t gFallUs = 0;
 volatile bool gArmed = false;
 
-void IRAM_ATTR onEcho() {
+void IRAM_ATTR onEcho(void*) {
   int64_t now = esp_timer_get_time();
   if (!gArmed) return;
   bool high = (GPIO.in >> PIN_ECHO) & 1;
@@ -38,7 +39,10 @@ void IRAM_ATTR onEcho() {
 
 void ultrasonicTask(void*) {
   gTask = xTaskGetCurrentTaskHandle();
-  attachInterrupt(digitalPinToInterrupt(PIN_ECHO), onEcho, CHANGE);
+  // IRAM handler on the IRAM ISR service (installed in setup): keeps timing edges even while
+  // audio reads clips from flash. Arduino's attachInterrupt dispatcher is not in IRAM here.
+  gpio_set_intr_type((gpio_num_t)PIN_ECHO, GPIO_INTR_ANYEDGE);
+  gpio_isr_handler_add((gpio_num_t)PIN_ECHO, onEcho, nullptr);
 
   ts::HazardDetector detector(kHazardCfg);
   ts::AlertScheduler scheduler(kAlertCfg);

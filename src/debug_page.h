@@ -95,7 +95,7 @@ li:first-child{border-top:0}
   const PLAY = {idle:'Nothing', camera:'Announcement', priority:'Message', obstacle:'Obstacle beep', dropoff:'Drop-off warning', fast:'Fast beeps'};
   const LBL = {orang:'Person (orang)', tangga:'Stairs (tangga)', obstacle:'Obstacle (halangan)'};
   const MAX_M = 4, HISTORY_MS = 10000, OBSTACLE_M = 1.5, BAND_M = 0.25;
-  let last = null, history = [], inflight = false;
+  let last = null, history = [], inflight = false, offline = false;
 
   // ---- camera stream ----
   const img = $('stream'), note = $('camnote');
@@ -103,6 +103,9 @@ li:first-child{border-top:0}
   img.onload = () => { note.hidden = true; };
   img.onerror = () => { note.hidden = false; note.textContent = 'Camera stream lost. Reconnecting…'; setTimeout(() => img.src = streamUrl(), 1000); };
   img.src = streamUrl();
+  const reconnectStream = () => { note.hidden = false; note.textContent = 'Reconnecting camera…'; img.src = streamUrl(); };
+  // A dropped MJPEG stream often just freezes without an error event: tap the view to reconnect.
+  document.querySelector('.cam').addEventListener('click', reconnectStream);
 
   // ---- overlay: model crop + boxes ----
   const ov = $('overlay'), octx = ov.getContext('2d');
@@ -208,9 +211,11 @@ li:first-child{border-top:0}
     try {
       const r = await fetch('/status', {cache:'no-store', signal: ctl.signal});
       last = await r.json();
+      if (offline) { offline = false; reconnectStream(); }  // Wi-Fi came back: the old stream is dead
       history.push({t: performance.now(), d: last.dist});
       render(last);
     } catch (e) {
+      offline = true;
       $('strip').className = 'strip offline'; $('hz').textContent = 'Board not reachable'; $('dist').textContent = 'Check Wi-Fi';
     } finally { clearTimeout(timer); inflight = false; }
   }

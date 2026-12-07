@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <driver/gpio.h>
 
 #include "audio.h"
 #include "config.h"
@@ -23,6 +24,11 @@ void setup() {
   Serial.begin(115200);               // TX only
   pinMode(PIN_BUTTON, INPUT_PULLUP);  // GPIO3 (U0R) becomes the button
   Serial.println("Tuntun Sahoer boot");
+
+  // One IRAM GPIO interrupt service for echo, button and camera (the camera driver accepts an
+  // already-installed service). Must come before anything attaches a GPIO interrupt.
+  esp_err_t isr = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
+  if (isr != ESP_OK && isr != ESP_ERR_INVALID_STATE) Serial.printf("GPIO ISR service failed: 0x%x\n", isr);
 
   if (!audioBegin()) Serial.println("audio init failed");
   ultrasonicBegin();  // says "siap" once the floor distance is learned

@@ -1,6 +1,8 @@
 #include "vision.h"
 
 #include <Arduino.h>
+#include <driver/gpio.h>
+#include <esp_timer.h>
 
 #include "announce.h"
 #include "audio.h"
@@ -18,8 +20,8 @@ constexpr size_t kMaxDetections = 10;
 volatile bool gPressed = false;
 volatile uint32_t gPressMs = 0;
 
-void IRAM_ATTR onButton() {
-  gPressMs = millis();
+void IRAM_ATTR onButton(void*) {
+  gPressMs = (uint32_t)(esp_timer_get_time() / 1000);  // millis() is not in IRAM in this core
   gPressed = true;
 }
 
@@ -73,6 +75,7 @@ void visionTask(void*) {
 
 void visionBegin() {
   pinMode(PIN_BUTTON, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(PIN_BUTTON), onButton, FALLING);
+  gpio_set_intr_type((gpio_num_t)PIN_BUTTON, GPIO_INTR_NEGEDGE);
+  gpio_isr_handler_add((gpio_num_t)PIN_BUTTON, onButton, nullptr);
   xTaskCreatePinnedToCore(visionTask, "vision", 8192, nullptr, 2, nullptr, 1);
 }

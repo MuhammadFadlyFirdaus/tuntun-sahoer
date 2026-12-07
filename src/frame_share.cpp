@@ -10,7 +10,7 @@
 
 namespace {
 
-constexpr size_t kMaxJpeg = 64 * 1024;  // QVGA JPEG q12 is typically 6-15 KB
+constexpr size_t kMaxJpeg = kFrameMaxJpeg;
 constexpr size_t kFpsWindow = 10;
 
 SemaphoreHandle_t gLock = nullptr;
@@ -49,21 +49,17 @@ void framePublish(const uint8_t* jpg, size_t len, const ts::Detection* dets, siz
   xSemaphoreGive(gLock);
 }
 
-bool frameCopyLatest(uint32_t afterSeq, uint8_t** jpg, size_t* len, uint32_t* seq, TickType_t wait) {
-  if (!gLock) return false;
+bool frameCopyLatest(uint32_t afterSeq, uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, TickType_t wait) {
+  if (!gLock || !dst) return false;
   TickType_t start = xTaskGetTickCount();
   for (;;) {
     xSemaphoreTake(gLock, portMAX_DELAY);
-    if (gSeq > afterSeq && gLen > 0) {
-      uint8_t* copy = (uint8_t*)ps_malloc(gLen);
-      if (copy) {
-        memcpy(copy, gJpg, gLen);
-        *jpg = copy;
-        *len = gLen;
-        *seq = gSeq;
-      }
+    if (gSeq > afterSeq && gLen > 0 && gLen <= cap) {
+      memcpy(dst, gJpg, gLen);
+      *len = gLen;
+      *seq = gSeq;
       xSemaphoreGive(gLock);
-      return copy != nullptr;
+      return true;
     }
     xSemaphoreGive(gLock);
     if (xTaskGetTickCount() - start >= wait) return false;
