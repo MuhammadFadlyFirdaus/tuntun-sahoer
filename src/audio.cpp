@@ -9,6 +9,7 @@
 
 #include "audio_policy.h"
 #include "config.h"
+#include "telemetry.h"
 #include "wav.h"
 
 namespace {
@@ -29,6 +30,7 @@ bool gHasPending = false;
 std::atomic<ts::PlayKind> gNow{ts::PlayKind::Idle};
 TaskHandle_t gTask = nullptr;
 bool gFsOk = false;
+char gLastPhrase[64] = "";
 bool gMissing = false;  // a clip in the current phrase could not be played
 
 int16_t gBuf[kChunk];
@@ -126,8 +128,17 @@ bool playPhrase(const ts::Phrase& p) {
   return true;
 }
 
+void rememberPhrase(const ts::Phrase& p) {
+  char text[sizeof gLastPhrase];
+  ts::phraseToText(p, text, sizeof text);
+  portENTER_CRITICAL(&gMux);
+  strcpy(gLastPhrase, text);
+  portEXIT_CRITICAL(&gMux);
+}
+
 void play(const Request& r) {
   using K = ts::PlayKind;
+  if (r.kind == K::CameraSpeech || r.kind == K::PrioritySpeech) rememberPhrase(r.phrase);
   switch (r.kind) {
     case K::ObstacleBeep:
       tone(BEEP_OBSTACLE_HZ, BEEP_OBSTACLE_MS);
@@ -144,6 +155,7 @@ void play(const Request& r) {
       ts::Phrase p;
       p.add("awas");
       p.add("turunan");
+      rememberPhrase(p);
       playPhrase(p);
       break;
     }
@@ -238,3 +250,11 @@ void audioRequest(ts::PlayKind kind, const ts::Phrase* phrase) {
 }
 
 ts::PlayKind audioNowPlaying() { return gNow.load(); }
+
+void audioLastPhrase(char* buf, size_t len) {
+  if (len == 0) return;
+  portENTER_CRITICAL(&gMux);
+  strncpy(buf, gLastPhrase, len - 1);
+  portEXIT_CRITICAL(&gMux);
+  buf[len - 1] = '\0';
+}

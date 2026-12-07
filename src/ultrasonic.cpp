@@ -1,6 +1,8 @@
 #include "ultrasonic.h"
 
 #include <Arduino.h>
+#include <esp_timer.h>
+#include <soc/gpio_struct.h>
 
 #include "audio.h"
 #include "audio_policy.h"
@@ -8,31 +10,65 @@
 #include "hazard.h"
 #include "phrase.h"
 #include "shared_state.h"
+#include "telemetry.h"
 
 namespace {
 
-const char* hazardName(ts::Hazard h) {
-  switch (h) {
-    case ts::Hazard::Obstacle: return "obstacle";
-    case ts::Hazard::DropOff: return "drop-off";
-    case ts::Hazard::Fast: return "FAST";
-    default: return "-";
+// Echo timing by GPIO interrupt: robust against Wi-Fi interrupts on core 0 (a busy-wait
+// pulseIn would be stretched by them) and frees the core while waiting.
+TaskHandle_t gTask = nullptr;
+volatile int64_t gRiseUs = 0;
+volatile int64_t gFallUs = 0;
+volatile bool gArmed = false;
+
+void IRAM_ATTR onEcho() {
+  int64_t now = esp_timer_get_time();
+  if (!gArmed) return;
+  bool high = (GPIO.in >> PIN_ECHO) & 1;
+  if (high) {
+    gRiseUs = now;
+  } else if (gRiseUs != 0) {
+    gFallUs = now;
+    gArmed = false;
+    BaseType_t woken = pdFALSE;
+    vTaskNotifyGiveFromISR(gTask, &woken);
+    if (woken) portYIELD_FROM_ISR();
   }
 }
 
 void ultrasonicTask(void*) {
+  gTask = xTaskGetCurrentTaskHandle();
+  attachInterrupt(digitalPinToInterrupt(PIN_ECHO), onEcho, CHANGE);
+
   ts::HazardDetector detector(kHazardCfg);
   ts::AlertScheduler scheduler(kAlertCfg);
   bool saidReady = false;
   uint32_t lastLog = 0;
+  uint32_t lastCycle = millis();
+  uint32_t loopMax = 0;
+  uint32_t loopWindowStart = lastCycle;
   TickType_t wake = xTaskGetTickCount();
 
   for (;;) {
+    uint32_t cycleStart = millis();
+    uint32_t cycleMs = cycleStart - lastCycle;
+    lastCycle = cycleStart;
+    if (cycleMs > loopMax) loopMax = cycleMs;
+    if (cycleStart - loopWindowStart >= 1000) {
+      g_loopMaxMs.store(loopMax);
+      loopMax = 0;
+      loopWindowStart = cycleStart;
+    }
+
     float raw = ultrasonicReadM();
     uint32_t now = millis();
     ts::HazardStatus s = detector.update(raw, now);
     g_distanceM.store(s.distanceM);
     g_hazard.store((uint8_t)s.hazard);
+    g_floorM.store(s.floorM);
+    g_speedMps.store(s.speedMps);
+    g_baselineReady.store(s.baselineReady);
+    g_sensorFailed.store(s.sensorFailed);
 
     if (!saidReady && s.baselineReady) {
       saidReady = true;
@@ -55,7 +91,7 @@ void ultrasonicTask(void*) {
 
     if (now - lastLog >= ULTRASONIC_LOG_MS) {
       lastLog = now;
-      Serial.printf("dist %.2f m  floor %.2f  %s%s\n", s.distanceM, s.floorM, hazardName(s.hazard),
+      Serial.printf("dist %.2f m  floor %.2f  %s%s\n", s.distanceM, s.floorM, ts::hazardName(s.hazard),
                     s.sensorFailed ? "  SENSOR FAIL" : "");
     }
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(ULTRASONIC_PERIOD_MS));
@@ -65,14 +101,22 @@ void ultrasonicTask(void*) {
 }  // namespace
 
 float ultrasonicReadM() {
+  ulTaskNotifyTake(pdTRUE, 0);  // drop any stale notification
+  gRiseUs = 0;
+  gFallUs = 0;
+  gArmed = true;
   digitalWrite(PIN_TRIG, LOW);
   delayMicroseconds(2);
   digitalWrite(PIN_TRIG, HIGH);
   delayMicroseconds(10);
   digitalWrite(PIN_TRIG, LOW);
-  unsigned long us = pulseIn(PIN_ECHO, HIGH, ECHO_TIMEOUT_US);
-  if (us == 0) return -1.0f;
-  return us * 0.000343f / 2.0f;
+
+  bool got = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ECHO_TIMEOUT_US / 1000 + 2)) > 0;
+  gArmed = false;  // ignore a late falling edge from a pulse that outlived the timeout
+  if (!got || gRiseUs == 0 || gFallUs <= gRiseUs) return -1.0f;
+  int64_t width = gFallUs - gRiseUs;
+  if (width > ECHO_TIMEOUT_US) return -1.0f;
+  return ts::echoUsToMeters((uint32_t)width);
 }
 
 void ultrasonicBegin() {

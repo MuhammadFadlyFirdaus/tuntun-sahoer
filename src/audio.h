@@ -12,3 +12,6 @@ bool audioBegin();
 void audioRequest(ts::PlayKind kind, const ts::Phrase* phrase = nullptr);
 
 ts::PlayKind audioNowPlaying();
+
+// Text of the last speech / drop-off sequence started (e.g. "orang kiri"); beeps don't change it.
+void audioLastPhrase(char* buf, size_t len);

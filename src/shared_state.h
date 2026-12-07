@@ -5,3 +5,8 @@
 
 extern std::atomic<float> g_distanceM;  // filtered distance in metres, < 0 = no echo
 extern std::atomic<uint8_t> g_hazard;   // ts::Hazard as uint8_t
+extern std::atomic<float> g_floorM;          // learned floor distance
+extern std::atomic<float> g_speedMps;        // closing speed
+extern std::atomic<bool> g_baselineReady;
+extern std::atomic<bool> g_sensorFailed;
+extern std::atomic<uint32_t> g_loopMaxMs;    // max ultrasonic cycle over the last second

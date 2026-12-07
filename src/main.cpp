@@ -9,6 +9,11 @@
 
 std::atomic<float> g_distanceM{-1.0f};
 std::atomic<uint8_t> g_hazard{0};
+std::atomic<float> g_floorM{2.0f};
+std::atomic<float> g_speedMps{0.0f};
+std::atomic<bool> g_baselineReady{false};
+std::atomic<bool> g_sensorFailed{false};
+std::atomic<uint32_t> g_loopMaxMs{0};
 
 void setup() {
   Serial.begin(115200);               // TX only
