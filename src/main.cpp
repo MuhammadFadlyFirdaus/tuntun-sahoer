@@ -8,6 +8,7 @@
 #include "detector.h"
 #include "camera.h"
 #include "frame_share.h"
+#include "debug_web.h"
 
 std::atomic<float> g_distanceM{-1.0f};
 std::atomic<uint8_t> g_hazard{0};
@@ -31,6 +32,7 @@ void setup() {
   cameraBegin();
   frameShareBegin();
 #endif
+  debugWebBegin();  // no-op in the normal build
   visionBegin();
 }
 

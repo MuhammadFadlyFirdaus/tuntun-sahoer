@@ -9,6 +9,10 @@
 #ifndef TS_DEBUG_WEB
 #define TS_DEBUG_WEB 0
 #endif
+#define DEBUG_AP_SSID "TuntunSahoer-debug"
+#define DEBUG_AP_PASS "tuntun123"
+#define DEBUG_AP_CHANNEL 1
+#define DEBUG_AP_MAX_CLIENTS 2
 
 // ---- Pins (AI-Thinker ESP32-CAM) ----
 #define PIN_TRIG 2

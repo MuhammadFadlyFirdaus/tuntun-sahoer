@@ -1,0 +1,224 @@
+#pragma once
+// Web debugger page (debug build only). Self-contained: the phone has no internet on the board's AP.
+static const char kDebugPage[] = R"HTML(<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tuntun Sahoer debugger</title>
+<style>
+:root{
+  --bg:#E9EDF0; --panel:#F7F9FA; --ink:#14202B; --muted:#5B6873; --rule:#C9D1D7;
+  --floor:#1F5FBF; --none:#0E7C66; --obstacle:#E8B400; --dropoff:#C8233A; --fast:#6C2BD9;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:560px;margin:0 auto;padding:env(safe-area-inset-top) 0 24px}
+.cam{position:relative;background:#000;aspect-ratio:4/3}
+.cam img,.cam canvas{position:absolute;inset:0;width:100%;height:100%}
+.cam img{object-fit:fill}
+.cam .note{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  color:#fff;padding:24px;text-align:center}
+.strip{display:flex;justify-content:space-between;align-items:baseline;padding:12px 16px;
+  color:#fff;background:var(--none);transition:background-color .15s}
+.strip b{font-size:28px;font-weight:700;letter-spacing:-.01em}
+.strip span{font-size:17px;font-weight:600}
+.strip.obstacle{background:var(--obstacle);color:var(--ink)}
+.strip.dropoff{background:var(--dropoff)}
+.strip.fast{background:var(--fast)}
+.strip.offline{background:var(--muted)}
+#tape{display:block;width:100%;height:170px;background:var(--panel);border-bottom:1px solid var(--rule)}
+section{padding:14px 16px 4px}
+h2{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 6px}
+dl{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 12px;margin:0 0 10px}
+dl div{min-width:0}
+dt{font-size:12px;color:var(--muted)}
+dd{margin:0;font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+dd.wide{white-space:normal}
+.span2{grid-column:span 2}.span3{grid-column:span 3}
+.bad{color:var(--dropoff)}
+ul{list-style:none;margin:0 0 10px;padding:0}
+li{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--rule)}
+li:first-child{border-top:0}
+.empty{color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.strip{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <div class="cam">
+    <img id="stream" alt="Camera view">
+    <canvas id="overlay"></canvas>
+    <div class="note" id="camnote">Connecting to camera…</div>
+  </div>
+  <div class="strip offline" id="strip"><b id="hz">Connecting</b><span id="dist">–</span></div>
+  <canvas id="tape" aria-label="Distance over the last 10 seconds"></canvas>
+
+  <section>
+    <dl>
+      <div><dt>Floor</dt><dd id="floor">–</dd></div>
+      <div><dt>Closing speed</dt><dd id="speed">–</dd></div>
+      <div><dt>Sensor cycle</dt><dd id="loop">–</dd></div>
+      <div><dt>Playing</dt><dd id="playing">–</dd></div>
+      <div class="span2"><dt>Last said</dt><dd id="phrase" class="wide">–</dd></div>
+      <div><dt>Floor learned</dt><dd id="baseline">–</dd></div>
+      <div><dt>Echo</dt><dd id="sensor">–</dd></div>
+      <div><dt>Button</dt><dd id="button">–</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2>What the model sees</h2>
+    <ul id="dets"><li class="empty">Nothing detected</li></ul>
+  </section>
+
+  <section>
+    <h2>Board</h2>
+    <dl>
+      <div><dt>Model</dt><dd id="model">–</dd></div>
+      <div><dt>Inference</dt><dd id="infer">–</dd></div>
+      <div><dt>Frames</dt><dd id="fps">–</dd></div>
+      <div><dt>Free RAM</dt><dd id="heap">–</dd></div>
+      <div><dt>Free PSRAM</dt><dd id="psram">–</dd></div>
+      <div><dt>Phones</dt><dd id="clients">–</dd></div>
+      <div class="span2"><dt>Last restart</dt><dd id="reset">–</dd></div>
+      <div><dt>Uptime</dt><dd id="uptime">–</dd></div>
+    </dl>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const HZ = {none:'Clear', obstacle:'Obstacle', dropoff:'Drop-off', fast:'Fast object'};
+  const PLAY = {idle:'Nothing', camera:'Announcement', priority:'Message', obstacle:'Obstacle beep', dropoff:'Drop-off warning', fast:'Fast beeps'};
+  const LBL = {orang:'Person (orang)', tangga:'Stairs (tangga)', obstacle:'Obstacle (halangan)'};
+  const MAX_M = 4, HISTORY_MS = 10000, OBSTACLE_M = 1.5, BAND_M = 0.25;
+  let last = null, history = [], inflight = false;
+
+  // ---- camera stream ----
+  const img = $('stream'), note = $('camnote');
+  const streamUrl = () => `${location.protocol}//${location.hostname}:81/stream?t=${Date.now()}`;
+  img.onload = () => { note.hidden = true; };
+  img.onerror = () => { note.hidden = false; note.textContent = 'Camera stream lost. Reconnecting…'; setTimeout(() => img.src = streamUrl(), 1000); };
+  img.src = streamUrl();
+
+  // ---- overlay: model crop + boxes ----
+  const ov = $('overlay'), octx = ov.getContext('2d');
+  function drawOverlay(s) {
+    const w = ov.clientWidth, h = ov.clientHeight, dpr = devicePixelRatio || 1;
+    if (ov.width !== w * dpr) { ov.width = w * dpr; ov.height = h * dpr; }
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    octx.clearRect(0, 0, w, h);
+    // The model sees the centre square of the 320x240 frame: x 40..280.
+    const cx = w * 40 / 320, cw = w * 240 / 320;
+    octx.fillStyle = 'rgba(0,0,0,.35)';
+    octx.fillRect(0, 0, cx, h); octx.fillRect(cx + cw, 0, w - cx - cw, h);
+    if (!s || !s.model) return;
+    octx.font = '600 14px system-ui,sans-serif';
+    for (const d of s.dets) {
+      const x = cx + d.x * cw, y = d.y * h, bw = Math.max(d.w * cw, 6), bh = Math.max(d.h * h, 6);
+      const col = d.label === 'tangga' ? css('--dropoff') : d.label === 'orang' ? css('--obstacle') : css('--fast');
+      octx.strokeStyle = col; octx.lineWidth = 3; octx.strokeRect(x, y, bw, bh);
+      const text = `${d.label} ${d.conf.toFixed(2)}`, tw = octx.measureText(text).width + 8;
+      octx.fillStyle = col; octx.fillRect(x, Math.max(0, y - 20), tw, 20);
+      octx.fillStyle = d.label === 'orang' ? css('--ink') : '#fff';
+      octx.fillText(text, x + 4, Math.max(14, y - 5));
+    }
+  }
+
+  // ---- range waterfall: distance across, time downward ----
+  const tape = $('tape'), tctx = tape.getContext('2d');
+  function drawTape(s) {
+    const w = tape.clientWidth, h = tape.clientHeight, dpr = devicePixelRatio || 1;
+    if (tape.width !== w * dpr) { tape.width = w * dpr; tape.height = h * dpr; }
+    tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    tctx.clearRect(0, 0, w, h);
+    const pad = 16, axisY = 22, plotH = h - axisY - 6;
+    const X = m => pad + Math.min(Math.max(m, 0), MAX_M) / MAX_M * (w - 2 * pad);
+    const now = performance.now();
+    // floor band
+    if (s) {
+      tctx.fillStyle = 'rgba(31,95,191,.16)';
+      tctx.fillRect(X(s.floor - BAND_M), axisY, X(s.floor + BAND_M) - X(s.floor - BAND_M), plotH);
+      tctx.fillStyle = css('--floor'); tctx.fillRect(X(s.floor) - 1, axisY, 2, plotH);
+    }
+    // obstacle threshold
+    tctx.strokeStyle = css('--obstacle'); tctx.lineWidth = 2; tctx.setLineDash([5, 4]);
+    tctx.beginPath(); tctx.moveTo(X(OBSTACLE_M), axisY); tctx.lineTo(X(OBSTACLE_M), axisY + plotH); tctx.stroke();
+    tctx.setLineDash([]);
+    // axis
+    tctx.fillStyle = css('--muted'); tctx.font = '12px system-ui,sans-serif'; tctx.textAlign = 'center';
+    for (let m = 0; m <= MAX_M; m++) tctx.fillText(m === 0 ? '0 m' : m, X(m), 14);
+    tctx.fillText('1.5', X(OBSTACLE_M), 14);
+    // history
+    history = history.filter(p => now - p.t < HISTORY_MS);
+    for (const p of history) {
+      const age = (now - p.t) / HISTORY_MS, y = axisY + age * plotH;
+      tctx.globalAlpha = 1 - age * 0.8;
+      tctx.fillStyle = p.d < 0 ? css('--dropoff') : css('--ink');
+      if (p.d < 0) tctx.fillRect(w - pad - 3, y - 1, 6, 2);
+      else { tctx.beginPath(); tctx.arc(X(p.d), y, 2.2, 0, 7); tctx.fill(); }
+    }
+    tctx.globalAlpha = 1;
+    // current reading
+    if (s && s.dist >= 0) {
+      tctx.fillStyle = css('--ink'); tctx.beginPath(); tctx.arc(X(s.dist), axisY + 6, 7, 0, 7); tctx.fill();
+    }
+  }
+
+  // ---- telemetry ----
+  const m = v => v < 0 ? 'no echo' : `${v.toFixed(2)} m`;
+  const kb = v => `${Math.round(v / 1024)} KB`;
+  function render(s) {
+    const strip = $('strip');
+    strip.className = 'strip ' + s.hazard;
+    $('hz').textContent = HZ[s.hazard] || s.hazard;
+    $('dist').textContent = m(s.dist);
+    $('floor').textContent = `${s.floor.toFixed(2)} m`;
+    $('speed').textContent = `${s.speed.toFixed(1)} m/s`;
+    $('loop').textContent = `${s.loopMs} ms`; $('loop').className = s.loopMs > 50 ? 'bad' : '';
+    $('playing').textContent = PLAY[s.playing] || s.playing;
+    $('phrase').textContent = s.lastPhrase ? `“${s.lastPhrase}”` : 'Nothing yet';
+    $('baseline').textContent = s.baseline ? 'Yes' : 'Learning';
+    $('sensor').textContent = s.sensorFail ? 'Not working' : 'OK'; $('sensor').className = s.sensorFail ? 'bad' : '';
+    $('button').textContent = s.buttonMs ? `${Math.round((s.t - s.buttonMs) / 1000)} s ago` : 'Not pressed';
+    $('model').textContent = s.model ? 'Installed' : 'None yet';
+    $('infer').textContent = s.model ? `${s.inferMs} ms` : '–';
+    $('fps').textContent = `${s.fps.toFixed(1)} fps`;
+    $('heap').textContent = kb(s.heap); $('psram').textContent = kb(s.psram);
+    $('clients').textContent = s.clients;
+    $('reset').textContent = s.reset; $('reset').className = s.reset === 'brownout' ? 'bad' : '';
+    $('uptime').textContent = `${Math.floor(s.t / 60000)}m ${Math.floor(s.t / 1000) % 60}s`;
+    const ul = $('dets');
+    ul.replaceChildren(...(s.dets.length ? s.dets.map(d => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span></span><b></b>`;
+      li.firstChild.textContent = LBL[d.label] || d.label;
+      li.lastChild.textContent = d.conf.toFixed(2);
+      return li;
+    }) : [Object.assign(document.createElement('li'), {className:'empty', textContent: s.model ? 'Nothing detected' : 'No model installed yet'})]));
+  }
+
+  async function poll() {
+    if (inflight) return;
+    inflight = true;
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 1500);
+    try {
+      const r = await fetch('/status', {cache:'no-store', signal: ctl.signal});
+      last = await r.json();
+      history.push({t: performance.now(), d: last.dist});
+      render(last);
+    } catch (e) {
+      $('strip').className = 'strip offline'; $('hz').textContent = 'Board not reachable'; $('dist').textContent = 'Check Wi-Fi';
+    } finally { clearTimeout(timer); inflight = false; }
+  }
+
+  function frame() { drawOverlay(last); drawTape(last); requestAnimationFrame(frame); }
+  setInterval(poll, 200); poll(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
+)HTML";
