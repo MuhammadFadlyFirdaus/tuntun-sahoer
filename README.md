@@ -88,6 +88,30 @@ If your Edge Impulse project has a different name, the header has a different na
 
 Better data reduces false alarms. Take more pictures **with the ESP32-CAM itself**, mounted at chest height, in varied light and places.
 
+## Web debugger (phone)
+
+A separate debug build adds a Wi-Fi network from the board and a page that shows the camera view (with the model's boxes) and live sensor data. Use it for tuning only. **Don't use the debug build as the everyday wearable**: the normal build has no Wi-Fi.
+
+1. Put the ESP32-CAM on the MB and flash the debug build (voice clips are unchanged, `uploadfs` only if you changed them):
+   ```bash
+   pio run -e esp32cam-debug -t upload
+   ```
+2. Move it to the breadboard and power it.
+3. On your phone, join Wi-Fi **`TuntunSahoer-debug`** (password `tuntun123`) and open **http://192.168.4.1**. Phones may say "no internet"; stay connected anyway.
+
+What the page shows:
+
+| Part | Meaning |
+|---|---|
+| Camera view | What the camera sees. The darkened sides are outside the square the model looks at. Boxes are the model's detections with confidence |
+| Coloured strip | Current hazard and distance (green clear, yellow obstacle, red drop-off, violet fast object, grey board not reachable) |
+| Range waterfall | 0–4 m across, last 10 s downward. Blue band = learned floor ± 0.25 m, dashed line = 1.5 m obstacle limit, red ticks on the right = no echo |
+| Sensor cycle | Slowest ultrasonic cycle in the last second. Should stay at or under 50 ms (red above that) |
+| Playing / Last said | What the speaker is doing and the last phrase spoken |
+| Board | Model installed, inference time, frames per second, free memory, connected phones, why the board last restarted (`brownout` = power dipped) |
+
+Back to normal: flash `pio run -t upload` again.
+
 ## Voice clips
 
 `data/audio/*.wav` were generated with the macOS Indonesian voice *Damayanti*:
@@ -118,8 +142,9 @@ All pins and values are in [`src/config.h`](src/config.h). Hazard thresholds are
 ## Project layout
 
 ```
-lib/ts_core/     decision logic, no Arduino code, unit tested (test/)
-src/             hardware: audio (I2S1), ultrasonic, camera/detector, vision + button, config
+lib/ts_core/     decision logic + telemetry JSON, no Arduino code, unit tested (test/)
+src/             hardware: audio (I2S1), ultrasonic (interrupt-timed echo), camera, detector, vision + button,
+                 debug_web (debug build only), config
 data/audio/      voice clips for LittleFS
 tools/           make_voice.sh
 ```
