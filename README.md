@@ -1,0 +1,118 @@
+# Tuntun Sahoer
+
+**Smart Assistance Hazard Offline Edge Recognition**: a wearable aid for blind users built on an AI-Thinker ESP32-CAM. It beeps for obstacles, fast-approaching objects and drop-offs (ultrasonic). It also speaks in Indonesian when the camera sees a person (*orang*), stairs (*tangga*) or an obstacle (*halangan*). Everything runs offline on the board.
+
+> **Safety:** This is an extra aid, not a replacement for a cane or guide. Test it with real users before anyone relies on it.
+
+Hardware, parts list and wiring are in [`tuntun-sahoer.md`](tuntun-sahoer.md). The firmware design is in [`docs/superpowers/specs/`](docs/superpowers/specs/).
+
+## One wiring change from `tuntun-sahoer.md`
+
+Mount the HC-SR04 **chest-high, tilted 35–40° downward** (not 15–20°). At 15–20° the floor is 4–5 m ahead, past the sensor's reliable range, so normal floor would trigger drop-off alarms. At 35–40° the floor reads about 2 m ahead:
+
+- anything closer than the floor is an obstacle,
+- anything farther (or no echo) is a drop-off.
+
+## What you hear
+
+| Sound | Meaning |
+|---|---|
+| "siap" | Ready. The floor distance has been learned |
+| Short beeps, faster when closer | Obstacle within 1.5 m |
+| Rapid high triple beeps | Something approaching faster than 2.5 m/s |
+| Low two-tone + "awas, turunan" | Drop-off / stairs going down |
+| "orang, kiri" / "tangga, depan" / "halangan, kanan" | Camera detection with position |
+| Button → "orang, depan, satu koma dua meter" | Force scan + distance |
+| Button → "tidak ada apa-apa, …" | Force scan found nothing |
+| "sensor jarak bermasalah" | No ultrasonic echo for 10 s (check wiring) |
+
+Warnings always interrupt camera announcements. Obstacle beeps pause while a button answer is playing. Fast-object and drop-off warnings still interrupt it.
+
+## Build and test
+
+Needs [PlatformIO](https://platformio.org/) (`pio`).
+
+```bash
+pio test -e native     # unit tests for all decision logic (runs on your computer)
+pio run                # build the firmware
+```
+
+## Flash the board
+
+The voice clips live in LittleFS and are uploaded separately from the firmware.
+
+1. **Unplug the button wire from GPIO3 (U0R)** and **the ECHO wire from GPIO12**.
+2. Connect **GPIO0 to GND**, then power/reset the board.
+3. Upload:
+   ```bash
+   pio run -t upload      # firmware
+   pio run -t uploadfs    # voice clips (data/audio → LittleFS), repeat steps 2–3 if needed
+   ```
+4. Remove the GPIO0 link, reconnect the button and ECHO wires, press reset.
+5. Watch the log (TX only, the button uses RX): `pio device monitor`
+
+## Power on
+
+Stand still, facing open floor, until you hear **"siap"** (about 2 s). The device learns the floor distance in that time. If it can't (you're facing a wall, or the sensor is unplugged), it falls back to 2.0 m after 5 s.
+
+## Add the Edge Impulse model
+
+Until a model is installed, the firmware runs with ultrasonic and the button only. The button answers "tidak ada apa-apa" plus the distance.
+
+1. In Edge Impulse Studio create a project named **`tuntun-sahoer`**. Upload `edge_impulse_coco.zip`; it holds 360 images at 160×160 with bounding boxes for `tangga`, `orang` and `obstacle`.
+2. Impulse: image input **160×160** (try 96×96 if it is too slow), **Object detection → FOMO**.
+3. Train, then **Deployment → Arduino library** → build, download the zip.
+4. Unzip into `lib/` so that `lib/tuntun-sahoer_inferencing/src/tuntun-sahoer_inferencing.h` exists.
+5. `pio run`. The real detector replaces the stub automatically. On boot the log says `model ready: 160x160 FOMO, 3 labels`.
+
+If your Edge Impulse project has a different name, the header has a different name too. Either rename the project before exporting, or change the `__has_include(<tuntun-sahoer_inferencing.h>)` lines in `src/detector_ei.cpp` and `src/detector_stub.cpp`.
+
+Better data reduces false alarms. Take more pictures **with the ESP32-CAM itself**, mounted at chest height, in varied light and places.
+
+## Voice clips
+
+`data/audio/*.wav` were generated with the macOS Indonesian voice *Damayanti*:
+
+```bash
+bash tools/make_voice.sh     # regenerate all 24 clips (macOS only)
+```
+
+You can replace any file with your own recording of the same name. Format: 16 kHz, mono, 16-bit PCM WAV. Run `pio run -t uploadfs` afterwards.
+
+## Tuning
+
+All pins and values are in [`src/config.h`](src/config.h). Hazard thresholds are the defaults in [`lib/ts_core/src/hazard.h`](lib/ts_core/src/hazard.h).
+
+| Value | Default |
+|---|---|
+| Ultrasonic reading interval | 40 ms |
+| Obstacle warning | closer than 1.5 m (and below the floor band) |
+| Fast object | closing faster than 2.5 m/s and closer than 2 m |
+| Floor band | learned floor ± 0.25 m |
+| Drop-off | above the floor band, or no echo for 200 ms |
+| Camera announcement | confidence ≥ 0.7 in 3 consecutive frames, same label at most every 5 s |
+| Force scan | top result ≥ 0.5, ignores cooldown |
+| Button lockout | 400 ms |
+| Volume | `AUDIO_VOLUME` 0.6 |
+
+## Project layout
+
+```
+lib/ts_core/     decision logic, no Arduino code, unit tested (test/)
+src/             hardware: audio (I2S1), ultrasonic, camera/detector, vision + button, config
+data/audio/      voice clips for LittleFS
+tools/           make_voice.sh
+```
+
+Tasks: ultrasonic (core 0, highest priority), audio (core 0) and vision (core 1). Audio uses I2S port 1, because the ESP32 camera driver uses port 0.
+
+## Troubleshooting
+
+See the troubleshooting table in [`tuntun-sahoer.md`](tuntun-sahoer.md) for power, boot and upload problems. Firmware-specific:
+
+| Problem | Check |
+|---|---|
+| Beeps but no speech, log says `clip missing` | Run `pio run -t uploadfs` |
+| Drop-off alarm all the time | Sensor tilt too shallow; aim it 35–40° down |
+| Obstacle beeps all the time | Sensor tilt too steep, or "siap" was learned while facing something close |
+| `camera init failed` | Camera ribbon seated? PSRAM board? Ultrasonic still works |
