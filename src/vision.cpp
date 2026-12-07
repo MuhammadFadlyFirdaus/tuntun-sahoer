@@ -12,6 +12,7 @@
 #include "frame_share.h"
 #include "phrase.h"
 #include "shared_state.h"
+#include "telemetry.h"
 
 namespace {
 
@@ -56,14 +57,14 @@ void visionTask(void*) {
       bool found = pickForceScan(dets, n, FORCE_SCAN_MIN_CONF, &top);
       ts::Phrase p = ts::forceScanPhrase(found ? &top : nullptr, g_distanceM.load());
       audioRequest(ts::PlayKind::PrioritySpeech, &p);
-      Serial.printf("force scan: %s\n", found ? p.clips[0] : "nothing");
+      Serial.printf("force scan: %s (%.2f)\n", found ? ts::labelName(top.label) : "nothing", found ? top.confidence : 0.0f);
     } else if (detectorHasModel()) {
       ts::Detection hit;
       bool say = filter.update(dets, n, now, &hit);
       if (say && (ts::Hazard)g_hazard.load() == ts::Hazard::None && audioNowPlaying() == ts::PlayKind::Idle) {
-        ts::Phrase p = ts::announcePhrase(hit.label, ts::positionFromCx(hit.cx));
+        ts::Phrase p = ts::announcePhrase(hit.label);
         audioRequest(ts::PlayKind::CameraSpeech, &p);
-        Serial.printf("announce: %s %s (%.2f)\n", p.clips[0], p.clips[1], hit.confidence);
+        Serial.printf("announce: %s (%.2f)\n", ts::labelName(hit.label), hit.confidence);
       }
     }
 

@@ -1,5 +1,5 @@
 #pragma once
-// Camera announcement rules, force-scan choice, position word, button debounce.
+// Camera announcement rules, force-scan choice, button debounce.
 #include "ts_types.h"
 
 namespace ts {
@@ -13,8 +13,9 @@ struct AnnounceConfig {
 class AnnounceFilter {
  public:
   explicit AnnounceFilter(const AnnounceConfig& cfg = {});
-  // Call once per inference frame. Returns true and fills *out (best-confidence
-  // detection of the chosen label) when something should be spoken.
+  // Call once per inference frame with the class probabilities. Returns true and fills *out
+  // when a class should be spoken: >= minConf on framesNeeded consecutive frames, not in
+  // cooldown, highest priority first. Clear is never announced.
   bool update(const Detection* dets, size_t n, uint32_t nowMs, Detection* out);
 
  private:
@@ -25,11 +26,8 @@ class AnnounceFilter {
   uint32_t lastMs_[kLabels] = {};
 };
 
-// Highest-confidence detection with confidence >= minConf.
+// Highest-probability class with probability >= minConf (may be Clear).
 bool pickForceScan(const Detection* dets, size_t n, float minConf, Detection* out);
-
-// cx < 0.33 -> Kiri, cx > 0.67 -> Kanan, else Depan.
-Position positionFromCx(float cx);
 
 class Debouncer {
  public:

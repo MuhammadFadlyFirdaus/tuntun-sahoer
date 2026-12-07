@@ -20,8 +20,9 @@ bool AnnounceFilter::update(const Detection* dets, size_t n, uint32_t nowMs, Det
       streak_[l]++;
     }
   }
-  // Label enum order is the priority order: Tangga > Orang > Obstacle.
+  // Label enum order is the priority order: StairsDown > StairsUp > Human.
   for (size_t l = 0; l < kLabels; l++) {
+    if ((Label)l == Label::Clear) continue;
     if (streak_[l] < cfg_.framesNeeded) continue;
     if (announced_[l] && nowMs - lastMs_[l] < cfg_.cooldownMs) continue;
     announced_[l] = true;
@@ -40,12 +41,6 @@ bool pickForceScan(const Detection* dets, size_t n, float minConf, Detection* ou
     found = true;
   }
   return found;
-}
-
-Position positionFromCx(float cx) {
-  if (cx < 0.33f) return Position::Kiri;
-  if (cx > 0.67f) return Position::Kanan;
-  return Position::Depan;
 }
 
 bool Debouncer::onPress(uint32_t nowMs) {

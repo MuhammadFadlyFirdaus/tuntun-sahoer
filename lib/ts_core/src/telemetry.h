@@ -34,7 +34,7 @@ struct Telemetry {
 // Writes the /status JSON into buf. Returns bytes written (excluding NUL), or 0 if it does not fit.
 size_t buildStatusJson(const Telemetry& t, char* buf, size_t len);
 
-const char* labelName(Label l);         // tangga | orang | obstacle
+const char* labelName(Label l);         // human | stairs_up | stairs_down | clear
 const char* hazardName(Hazard h);       // none | obstacle | dropoff | fast
 const char* playKindName(PlayKind k);   // idle | camera | priority | obstacle | dropoff | fast
 

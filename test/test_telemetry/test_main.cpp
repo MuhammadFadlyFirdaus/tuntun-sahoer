@@ -76,18 +76,20 @@ void test_json_dets() {
   Telemetry t = base();
   buildStatusJson(t, buf, sizeof buf);
   has("\"dets\":[]");
-  t.dets[0] = Detection{Label::Orang, 0.82f, 0.15f, 0.1f, 0.2f, 0.1f, 0.3f};
-  t.dets[1] = Detection{Label::Tangga, 0.71f, 0.5f, 0.4f, 0.5f, 0.2f, 0.25f};
-  t.nDets = 2;
+  t.dets[0] = Detection{Label::Human, 0.82f};
+  t.dets[1] = Detection{Label::StairsDown, 0.11f};
+  t.dets[2] = Detection{Label::StairsUp, 0.04f};
+  t.dets[3] = Detection{Label::Clear, 0.03f};
+  t.nDets = 4;
   buildStatusJson(t, buf, sizeof buf);
-  has("\"dets\":[{\"label\":\"orang\",\"conf\":0.82,\"x\":0.100,\"y\":0.200,\"w\":0.100,\"h\":0.300},"
-      "{\"label\":\"tangga\",\"conf\":0.71,\"x\":0.400,\"y\":0.500,\"w\":0.200,\"h\":0.250}]");
+  has("\"dets\":[{\"label\":\"human\",\"conf\":0.82},{\"label\":\"stairs_down\",\"conf\":0.11},"
+      "{\"label\":\"stairs_up\",\"conf\":0.04},{\"label\":\"clear\",\"conf\":0.03}]");
 }
 
 void test_json_caps_dets() {
   Telemetry t = base();
   t.nDets = 99;  // corrupt count must not read past the array
-  for (size_t i = 0; i < kMaxTelemetryDets; i++) t.dets[i] = Detection{Label::Obstacle, 0.9f, 0.5f};
+  for (size_t i = 0; i < kMaxTelemetryDets; i++) t.dets[i] = Detection{Label::Clear, 0.9f};
   TEST_ASSERT_GREATER_THAN(0, buildStatusJson(t, buf, sizeof buf));
 }
 

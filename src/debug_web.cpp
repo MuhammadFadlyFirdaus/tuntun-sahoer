@@ -94,6 +94,22 @@ esp_err_t rawHandler(httpd_req_t* req) {
   return httpd_resp_send(req, out, pos);
 }
 
+// GET /capture -> the latest camera frame as JPEG (full 320x240; Edge Impulse "Fit shortest axis"
+// crops it the same way the device does). Used by the page's "save photo" buttons.
+esp_err_t captureHandler(httpd_req_t* req) {
+  static uint8_t* buf = nullptr;
+  if (!buf) buf = (uint8_t*)ps_malloc(kFrameMaxJpeg);
+  size_t len = 0;
+  uint32_t seq = 0;
+  if (!buf || !frameCopyLatest(0, buf, kFrameMaxJpeg, &len, &seq, pdMS_TO_TICKS(1500))) {
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    return httpd_resp_send(req, "no camera frame", HTTPD_RESP_USE_STRLEN);
+  }
+  httpd_resp_set_type(req, "image/jpeg");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  return httpd_resp_send(req, (const char*)buf, len);
+}
+
 esp_err_t sendPart(httpd_req_t* req, const uint8_t* jpg, size_t len) {
   char head[96];
   int hn = snprintf(head, sizeof head, "\r\n--tsframe\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
@@ -160,6 +176,8 @@ void debugWebBegin() {
     httpd_register_uri_handler(web, &status);
     httpd_uri_t raw = {"/raw", HTTP_GET, rawHandler, nullptr};
     httpd_register_uri_handler(web, &raw);
+    httpd_uri_t capture = {"/capture", HTTP_GET, captureHandler, nullptr};
+    httpd_register_uri_handler(web, &capture);
   }
   if (httpd_handle_t cam = startServer(81, 32769)) {
     httpd_uri_t stream = {"/stream", HTTP_GET, streamHandler, nullptr};

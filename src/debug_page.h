@@ -42,6 +42,14 @@ ul{list-style:none;margin:0 0 10px;padding:0}
 li{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--rule)}
 li:first-child{border-top:0}
 .empty{color:var(--muted)}
+.grid4{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid4 button{margin:0}
+.probs li{display:grid;grid-template-columns:7.5em 1fr 3em;align-items:center;gap:10px}
+.bar{height:10px;background:var(--rule);border-radius:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ink)}
+.probs li.top .bar i{background:var(--floor)}
+.probs li.top span{font-weight:700}
+code{font-size:13px}
 .hint{margin:0 0 10px;color:var(--muted);font-size:14px;max-width:60ch}
 button{font:inherit;font-weight:600;color:#fff;background:var(--floor);border:0;border-radius:10px;
   padding:12px 18px;min-height:44px;margin-bottom:12px}
@@ -89,7 +97,19 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 
   <section>
     <h2>What the model sees</h2>
-    <ul id="dets"><li class="empty">Nothing detected</li></ul>
+    <ul id="dets" class="probs"><li class="empty">No model installed yet</li></ul>
+  </section>
+
+  <section>
+    <h2>Collect training photos</h2>
+    <p class="hint">Point the device the way it is worn, then save the current camera frame under the right class. Files are named for Edge Impulse (e.g. <code>stairs_down.1733…jpg</code>).</p>
+    <div class="grid4">
+      <button type="button" data-cls="human">Human</button>
+      <button type="button" data-cls="stairs_up">Stairs up</button>
+      <button type="button" data-cls="stairs_down">Stairs down</button>
+      <button type="button" data-cls="clear">Clear</button>
+    </div>
+    <p class="hint" id="capnote" aria-live="polite"></p>
   </section>
 
   <section>
@@ -112,7 +132,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const HZ = {none:'Clear', obstacle:'Obstacle', dropoff:'Drop-off', fast:'Fast object'};
   const PLAY = {idle:'Nothing', camera:'Announcement', priority:'Message', obstacle:'Obstacle beep', dropoff:'Drop-off warning', fast:'Fast beeps'};
-  const LBL = {orang:'Person (orang)', tangga:'Stairs (tangga)', obstacle:'Obstacle (halangan)'};
+  const LBL = {human:'Human', stairs_up:'Stairs up', stairs_down:'Stairs down', clear:'Clear'};
   const MAX_M = 4, HISTORY_MS = 10000, OBSTACLE_M = 1.5, BAND_M = 0.25;
   let last = null, history = [], inflight = false, offline = false;
 
@@ -137,17 +157,16 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
     const cx = w * 40 / 320, cw = w * 240 / 320;
     octx.fillStyle = 'rgba(0,0,0,.35)';
     octx.fillRect(0, 0, cx, h); octx.fillRect(cx + cw, 0, w - cx - cw, h);
-    if (!s || !s.model) return;
-    octx.font = '600 14px system-ui,sans-serif';
-    for (const d of s.dets) {
-      const x = cx + d.x * cw, y = d.y * h, bw = Math.max(d.w * cw, 6), bh = Math.max(d.h * h, 6);
-      const col = d.label === 'tangga' ? css('--dropoff') : d.label === 'orang' ? css('--obstacle') : css('--fast');
-      octx.strokeStyle = col; octx.lineWidth = 3; octx.strokeRect(x, y, bw, bh);
-      const text = `${d.label} ${d.conf.toFixed(2)}`, tw = octx.measureText(text).width + 8;
-      octx.fillStyle = col; octx.fillRect(x, Math.max(0, y - 20), tw, 20);
-      octx.fillStyle = d.label === 'orang' ? css('--ink') : '#fff';
-      octx.fillText(text, x + 4, Math.max(14, y - 5));
-    }
+    octx.strokeStyle = 'rgba(255,255,255,.6)'; octx.lineWidth = 1; octx.strokeRect(cx + .5, .5, cw - 1, h - 1);
+    if (!s || !s.model || !s.dets.length) return;
+    const top = s.dets.reduce((a, b) => b.conf > a.conf ? b : a);
+    const text = `${LBL[top.label] || top.label} ${top.conf.toFixed(2)}`;
+    octx.font = '700 18px system-ui,sans-serif';
+    const tw = octx.measureText(text).width + 16;
+    octx.fillStyle = top.label === 'clear' ? css('--none') : top.label === 'human' ? css('--obstacle') : css('--dropoff');
+    octx.fillRect(cx + 8, 8, tw, 30);
+    octx.fillStyle = top.label === 'human' ? css('--ink') : '#fff';
+    octx.fillText(text, cx + 16, 29);
   }
 
   // ---- range waterfall: distance across, time downward ----
@@ -214,13 +233,21 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
     $('reset').textContent = s.reset; $('reset').className = s.reset === 'brownout' ? 'bad' : '';
     $('uptime').textContent = `${Math.floor(s.t / 60000)}m ${Math.floor(s.t / 1000) % 60}s`;
     const ul = $('dets');
-    ul.replaceChildren(...(s.dets.length ? s.dets.map(d => {
-      const li = document.createElement('li');
-      li.innerHTML = `<span></span><b></b>`;
-      li.firstChild.textContent = LBL[d.label] || d.label;
-      li.lastChild.textContent = d.conf.toFixed(2);
-      return li;
-    }) : [Object.assign(document.createElement('li'), {className:'empty', textContent: s.model ? 'Nothing detected' : 'No model installed yet'})]));
+    if (!s.model) { ul.innerHTML = '<li class="empty">No model installed yet</li>'; }
+    else {
+      const order = ['human', 'stairs_up', 'stairs_down', 'clear'];
+      const by = Object.fromEntries(s.dets.map(d => [d.label, d.conf]));
+      const best = s.dets.length ? s.dets.reduce((a, b) => b.conf > a.conf ? b : a).label : null;
+      ul.replaceChildren(...order.map(k => {
+        const li = document.createElement('li'), v = by[k] || 0;
+        li.className = k === best ? 'top' : '';
+        li.innerHTML = '<span></span><div class="bar"><i></i></div><b></b>';
+        li.children[0].textContent = LBL[k];
+        li.children[1].firstChild.style.width = `${Math.round(v * 100)}%`;
+        li.children[2].textContent = v.toFixed(2);
+        return li;
+      }));
+    }
   }
 
   async function poll() {
@@ -274,6 +301,21 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
     $('recsum').hidden = false;
     btn.disabled = false; btn.textContent = 'Record 20 seconds';
   });
+
+  // ---- training photo capture ----
+  document.querySelectorAll('[data-cls]').forEach(b => b.addEventListener('click', async () => {
+    const cls = b.dataset.cls, capnote = $('capnote');
+    try {
+      const r = await fetch(`/capture?t=${Date.now()}`, {cache:'no-store'});
+      if (!r.ok) throw new Error(await r.text());
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = `${cls}.${Date.now()}.jpg`; document.body.appendChild(a); a.click(); a.remove();
+      counts[cls] = (counts[cls] || 0) + 1;
+      capnote.textContent = `Saved ${LBL[cls]}. This session: ` + Object.entries(counts).map(([k, v]) => `${LBL[k]} ${v}`).join(', ');
+    } catch (e) { capnote.textContent = `Photo not saved: ${e.message || 'camera not reachable'}`; }
+  }));
+  const counts = {};
 
   function frame() { drawOverlay(last); drawTape(last); requestAnimationFrame(frame); }
   setInterval(poll, 200); poll(); requestAnimationFrame(frame);

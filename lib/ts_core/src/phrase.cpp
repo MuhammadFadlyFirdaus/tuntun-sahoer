@@ -2,32 +2,16 @@
 
 #include <math.h>
 
-#include "announce.h"
 
 namespace ts {
 
 namespace {
 const char* const kDigits[10] = {"n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9"};
 
-const char* labelClip(Label l) {
-  switch (l) {
-    case Label::Tangga: return "tangga";
-    case Label::Orang: return "orang";
-    default: return "halangan";
-  }
-}
-
-const char* positionClip(Position p) {
-  switch (p) {
-    case Position::Kiri: return "kiri";
-    case Position::Kanan: return "kanan";
-    default: return "depan";
-  }
-}
 }  // namespace
 
 const char* const kAllClips[] = {
-    "orang", "tangga", "halangan", "kiri", "kanan", "depan", "awas", "turunan", "tidak_ada",
+    "orang", "tangga", "naik", "turun", "awas", "turunan", "tidak_ada",
     "n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9",
     "koma", "meter", "jarak_tidak_terbaca", "sensor_error", "siap",
 };
@@ -37,10 +21,14 @@ void Phrase::add(const char* clip) {
   if (count < kMaxClips) clips[count++] = clip;
 }
 
-Phrase announcePhrase(Label label, Position pos) {
+Phrase announcePhrase(Label label) {
   Phrase p;
-  p.add(labelClip(label));
-  p.add(positionClip(pos));
+  switch (label) {
+    case Label::Human: p.add("orang"); break;
+    case Label::StairsUp: p.add("tangga"); p.add("naik"); break;
+    case Label::StairsDown: p.add("tangga"); p.add("turun"); break;
+    default: break;  // Clear: nothing to say
+  }
   return p;
 }
 
@@ -56,8 +44,8 @@ void appendDistance(Phrase& p, float distanceM) {
 
 Phrase forceScanPhrase(const Detection* top, float distanceM) {
   Phrase p;
-  if (top) {
-    p = announcePhrase(top->label, positionFromCx(top->cx));
+  if (top && top->label != Label::Clear) {
+    p = announcePhrase(top->label);
   } else {
     p.add("tidak_ada");
   }

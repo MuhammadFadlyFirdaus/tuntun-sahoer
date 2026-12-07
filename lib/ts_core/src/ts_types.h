@@ -5,15 +5,13 @@
 
 namespace ts {
 
-enum class Label : uint8_t { Tangga, Orang, Obstacle, Count };
-enum class Position : uint8_t { Kiri, Depan, Kanan };
+// Image classification classes. Declaration order is the announcement priority
+// (stairs going down is the most dangerous). Clear is never announced.
+enum class Label : uint8_t { StairsDown, StairsUp, Human, Clear, Count };
 
 struct Detection {
   Label label;
-  float confidence;
-  float cx;  // horizontal centre of the box, 0 (left) .. 1 (right)
-  // Box, normalised 0..1 of the model input (for the debug overlay).
-  float x = 0, y = 0, w = 0, h = 0;
+  float confidence;  // class probability 0..1
 };
 
 enum class Hazard : uint8_t { None, Obstacle, DropOff, Fast };
