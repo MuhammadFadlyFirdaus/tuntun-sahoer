@@ -1,0 +1,68 @@
+#pragma once
+// Ultrasonic hazard logic: median filter, approach speed, floor baseline, hazard state.
+#include "ts_types.h"
+
+namespace ts {
+
+struct HazardConfig {
+  float obstacleM = 1.5f;      // general obstacle warning distance
+  float fastSpeedMps = 2.5f;   // closing speed for "fast object" (above brisk walking)
+  float fastMaxM = 2.0f;       // fast object only counts inside this distance
+  float bandM = 0.25f;         // floor band = floor +/- bandM is "normal floor"
+  uint32_t dropNoEchoMs = 200; // sustained no-echo that counts as drop-off
+  uint32_t baselineWindowMs = 2000;
+  uint32_t baselineTimeoutMs = 5000;
+  float baselineMinM = 1.0f;   // a learned floor outside [min,max] is rejected (e.g. facing a wall)
+  float baselineMaxM = 3.5f;
+  float defaultFloorM = 2.0f;
+  float trackAlpha = 0.01f;    // slow floor tracking while nothing is happening
+  uint32_t sensorFailMs = 10000;
+};
+
+struct HazardStatus {
+  Hazard hazard;
+  float distanceM;     // filtered; < 0 means no echo
+  bool dropOffEvent;   // true only on the update that enters a new drop-off event
+  bool sensorFailed;
+  bool baselineReady;
+  float floorM;
+};
+
+class HazardDetector {
+ public:
+  explicit HazardDetector(const HazardConfig& cfg = {});
+  // rawM < 0 means no echo.
+  HazardStatus update(float rawM, uint32_t nowMs);
+
+ private:
+  static const size_t kLearnMax = 64;
+
+  float filter(float rawM);
+  float speed(float d, uint32_t nowMs);
+  void learn(float rawM, uint32_t nowMs);
+
+  HazardConfig cfg_;
+  float raw_[3] = {};
+  uint8_t rawCount_ = 0;
+  float prevFilt_[2] = {-1.0f, -1.0f};  // [0] = 2 samples ago, [1] = 1 sample ago
+  uint32_t prevT_[2] = {0, 0};
+  uint8_t filtCount_ = 0;
+
+  bool started_ = false;
+  uint32_t startMs_ = 0;
+  bool ready_ = false;
+  float floor_;
+  float learnD_[kLearnMax] = {};
+  uint32_t learnT_[kLearnMax] = {};
+  size_t learnN_ = 0;
+  size_t learnHead_ = 0;
+
+  bool noEcho_ = false;
+  uint32_t noEchoSince_ = 0;
+  bool dropArmed_ = true;
+};
+
+// Beep interval for the obstacle warning: 100 ms at 0.3 m -> 600 ms at 1.5 m, clamped.
+uint32_t obstacleBeepIntervalMs(float distanceM);
+
+}  // namespace ts

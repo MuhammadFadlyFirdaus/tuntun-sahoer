@@ -2,6 +2,8 @@
 // All pins and tuning values in one place. Values from tuntun-sahoer.md and the design doc.
 #include <stdint.h>
 
+#include "hazard.h"
+
 // ---- Pins (AI-Thinker ESP32-CAM) ----
 #define PIN_TRIG 2
 #define PIN_ECHO 12        // through 4.7k / 9.4k divider
@@ -30,6 +32,8 @@
 #define ULTRASONIC_PERIOD_MS 40
 #define ECHO_TIMEOUT_US 25000  // ~4 m
 #define SENSOR_ERROR_REPEAT_MS 60000
+// Thresholds: obstacle 1.5 m, fast 2.5 m/s within 2 m, floor band +/-0.25 m, see hazard.h defaults.
+inline const ts::HazardConfig kHazardCfg{};
 
 // ---- Vision / button ----
 #define ANNOUNCE_MIN_CONF 0.7f
