@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Regenerates the Indonesian voice clips in data/audio/ (16 kHz mono 16-bit WAV).
+# Needs macOS (say + afconvert) with the "Damayanti" voice installed.
+# Names must match kAllClips in lib/ts_core/src/phrase.cpp.
+# You can replace any file with your own recording of the same name and format.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="$ROOT/data/audio"
+VOICE="${VOICE:-Damayanti}"
+RATE="${RATE:-190}"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$OUT"
+
+CLIPS=(
+  "orang|orang"
+  "tangga|tangga"
+  "halangan|halangan"
+  "kiri|kiri"
+  "kanan|kanan"
+  "depan|depan"
+  "awas|awas"
+  "turunan|turunan"
+  "tidak_ada|tidak ada apa-apa"
+  "n0|nol"
+  "n1|satu"
+  "n2|dua"
+  "n3|tiga"
+  "n4|empat"
+  "n5|lima"
+  "n6|enam"
+  "n7|tujuh"
+  "n8|delapan"
+  "n9|sembilan"
+  "koma|koma"
+  "meter|meter"
+  "jarak_tidak_terbaca|jarak tidak terbaca"
+  "sensor_error|sensor jarak bermasalah"
+  "siap|siap"
+)
+
+for entry in "${CLIPS[@]}"; do
+  name="${entry%%|*}"
+  text="${entry#*|}"
+  say -v "$VOICE" -r "$RATE" -o "$TMP/clip.aiff" "$text"
+  afconvert -f WAVE -d LEI16@16000 -c 1 "$TMP/clip.aiff" "$OUT/$name.wav"
+  echo "  $name.wav  ($text)"
+done
+echo "Done: ${#CLIPS[@]} clips in $OUT"
