@@ -6,6 +6,8 @@
 #include "ultrasonic.h"
 #include "vision.h"
 #include "detector.h"
+#include "camera.h"
+#include "frame_share.h"
 
 std::atomic<float> g_distanceM{-1.0f};
 std::atomic<uint8_t> g_hazard{0};
@@ -14,6 +16,7 @@ std::atomic<float> g_speedMps{0.0f};
 std::atomic<bool> g_baselineReady{false};
 std::atomic<bool> g_sensorFailed{false};
 std::atomic<uint32_t> g_loopMaxMs{0};
+std::atomic<uint32_t> g_buttonMs{0};
 
 void setup() {
   Serial.begin(115200);               // TX only
@@ -23,6 +26,11 @@ void setup() {
   if (!audioBegin()) Serial.println("audio init failed");
   ultrasonicBegin();  // says "siap" once the floor distance is learned
   if (!detectorBegin()) Serial.println("detector init failed: camera announcements off");
+#if TS_DEBUG_WEB
+  // Debug build: camera runs even without a model so the stream works.
+  cameraBegin();
+  frameShareBegin();
+#endif
   visionBegin();
 }
 

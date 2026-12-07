@@ -12,8 +12,9 @@ bool detectorBegin() {
 
 bool detectorHasModel() { return false; }
 
-bool detect(ts::Detection*, size_t, size_t* n) {
+bool detectFrame(camera_fb_t*, ts::Detection*, size_t, size_t* n, uint32_t* inferMs) {
   *n = 0;
+  *inferMs = 0;
   return true;
 }
 

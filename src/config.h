@@ -5,6 +5,11 @@
 #include "audio_policy.h"
 #include "hazard.h"
 
+// ---- Debug web UI (only in `pio run -e esp32cam-debug`) ----
+#ifndef TS_DEBUG_WEB
+#define TS_DEBUG_WEB 0
+#endif
+
 // ---- Pins (AI-Thinker ESP32-CAM) ----
 #define PIN_TRIG 2
 #define PIN_ECHO 12        // through 4.7k / 9.4k divider

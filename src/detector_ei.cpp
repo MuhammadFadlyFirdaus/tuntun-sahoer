@@ -3,11 +3,10 @@
 #include <tuntun-sahoer_inferencing.h>
 
 #include <Arduino.h>
-#include <esp_camera.h>
 #include <img_converters.h>
 #include <string.h>
 
-#include "camera_pins.h"
+#include "camera.h"
 #include "detector.h"
 
 #if !defined(EI_CLASSIFIER_OBJECT_DETECTION) || EI_CLASSIFIER_OBJECT_DETECTION != 1
@@ -61,38 +60,7 @@ void cropResize() {
 }  // namespace
 
 bool detectorBegin() {
-  camera_config_t c = {};
-  c.pin_pwdn = CAM_PIN_PWDN;
-  c.pin_reset = CAM_PIN_RESET;
-  c.pin_xclk = CAM_PIN_XCLK;
-  c.pin_sccb_sda = CAM_PIN_SIOD;
-  c.pin_sccb_scl = CAM_PIN_SIOC;
-  c.pin_d7 = CAM_PIN_D7;
-  c.pin_d6 = CAM_PIN_D6;
-  c.pin_d5 = CAM_PIN_D5;
-  c.pin_d4 = CAM_PIN_D4;
-  c.pin_d3 = CAM_PIN_D3;
-  c.pin_d2 = CAM_PIN_D2;
-  c.pin_d1 = CAM_PIN_D1;
-  c.pin_d0 = CAM_PIN_D0;
-  c.pin_vsync = CAM_PIN_VSYNC;
-  c.pin_href = CAM_PIN_HREF;
-  c.pin_pclk = CAM_PIN_PCLK;
-  c.xclk_freq_hz = 20000000;
-  c.ledc_timer = LEDC_TIMER_0;
-  c.ledc_channel = LEDC_CHANNEL_0;
-  c.pixel_format = PIXFORMAT_JPEG;
-  c.frame_size = FRAMESIZE_QVGA;
-  c.jpeg_quality = 12;
-  c.fb_count = 1;
-  c.fb_location = CAMERA_FB_IN_PSRAM;
-  c.grab_mode = CAMERA_GRAB_LATEST;
-
-  esp_err_t err = esp_camera_init(&c);
-  if (err != ESP_OK) {
-    Serial.printf("camera init failed: 0x%x\n", err);
-    return false;
-  }
+  if (!cameraBegin()) return false;
   gFrame = (uint8_t*)ps_malloc(kCamW * kCamH * 3);
   gInput = (uint8_t*)ps_malloc(kInW * kInH * 3);
   if (!gFrame || !gInput) {
@@ -106,14 +74,12 @@ bool detectorBegin() {
 
 bool detectorHasModel() { return gReady; }
 
-bool detect(ts::Detection* out, size_t max, size_t* n) {
+bool detectFrame(camera_fb_t* fb, ts::Detection* out, size_t max, size_t* n, uint32_t* inferMs) {
   *n = 0;
-  if (!gReady) return false;
-  camera_fb_t* fb = esp_camera_fb_get();
-  if (!fb) return false;
-  bool ok = fb->width == kCamW && fb->height == kCamH && fmt2rgb888(fb->buf, fb->len, PIXFORMAT_JPEG, gFrame);
-  esp_camera_fb_return(fb);
-  if (!ok) return false;
+  *inferMs = 0;
+  if (!gReady || !fb) return false;
+  uint32_t t0 = millis();
+  if (fb->width != kCamW || fb->height != kCamH || !fmt2rgb888(fb->buf, fb->len, PIXFORMAT_JPEG, gFrame)) return false;
   cropResize();
 
   signal_t signal;
@@ -121,14 +87,19 @@ bool detect(ts::Detection* out, size_t max, size_t* n) {
   signal.get_data = &getData;
   ei_impulse_result_t result = {};
   if (run_classifier(&signal, &result, false) != EI_IMPULSE_OK) return false;
+  *inferMs = millis() - t0;
 
   for (size_t i = 0; i < result.bounding_boxes_count && *n < max; i++) {
     const ei_impulse_result_bounding_box_t& bb = result.bounding_boxes[i];
     if (bb.value <= 0.0f) continue;
     ts::Label label;
     if (!labelFromString(bb.label, &label)) continue;
-    out[*n] = ts::Detection{label, bb.value, (bb.x + bb.width / 2.0f) / kInW};
-    (*n)++;
+    ts::Detection d{label, bb.value, (bb.x + bb.width / 2.0f) / kInW};
+    d.x = (float)bb.x / kInW;
+    d.y = (float)bb.y / kInH;
+    d.w = (float)bb.width / kInW;
+    d.h = (float)bb.height / kInH;
+    out[(*n)++] = d;
   }
   return true;
 }

@@ -4,8 +4,10 @@
 
 #include "announce.h"
 #include "audio.h"
+#include "camera.h"
 #include "config.h"
 #include "detector.h"
+#include "frame_share.h"
 #include "phrase.h"
 #include "shared_state.h"
 
@@ -31,10 +33,20 @@ void visionTask(void*) {
     if (gPressed) {
       gPressed = false;
       force = debouncer.onPress(gPressMs);
+      if (force) g_buttonMs.store(gPressMs);
     }
 
     size_t n = 0;
-    if (!detect(dets, kMaxDetections, &n)) n = 0;
+    uint32_t inferMs = 0;
+    bool wantFrame = detectorHasModel() || (TS_DEBUG_WEB && cameraReady());
+    camera_fb_t* fb = wantFrame ? cameraGrab() : nullptr;
+    if (fb) {
+      if (!detectFrame(fb, dets, kMaxDetections, &n, &inferMs)) n = 0;
+#if TS_DEBUG_WEB
+      framePublish(fb->buf, fb->len, dets, n, inferMs);
+#endif
+      cameraRelease(fb);
+    }
     uint32_t now = millis();
 
     if (force) {

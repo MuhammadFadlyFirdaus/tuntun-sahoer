@@ -10,3 +10,4 @@ extern std::atomic<float> g_speedMps;        // closing speed
 extern std::atomic<bool> g_baselineReady;
 extern std::atomic<bool> g_sensorFailed;
 extern std::atomic<uint32_t> g_loopMaxMs;    // max ultrasonic cycle over the last second
+extern std::atomic<uint32_t> g_buttonMs;     // millis() of the last accepted button press, 0 = never
