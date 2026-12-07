@@ -2,6 +2,7 @@
 // All pins and tuning values in one place. Values from tuntun-sahoer.md and the design doc.
 #include <stdint.h>
 
+#include "audio_policy.h"
 #include "hazard.h"
 
 // ---- Pins (AI-Thinker ESP32-CAM) ----
@@ -32,8 +33,10 @@
 #define ULTRASONIC_PERIOD_MS 40
 #define ECHO_TIMEOUT_US 25000  // ~4 m
 #define SENSOR_ERROR_REPEAT_MS 60000
+#define ULTRASONIC_LOG_MS 500
 // Thresholds: obstacle 1.5 m, fast 2.5 m/s within 2 m, floor band +/-0.25 m, see hazard.h defaults.
 inline const ts::HazardConfig kHazardCfg{};
+inline const ts::AlertConfig kAlertCfg{BEEP_FAST_REPEAT_MS, SENSOR_ERROR_REPEAT_MS};
 
 // ---- Vision / button ----
 #define ANNOUNCE_MIN_CONF 0.7f

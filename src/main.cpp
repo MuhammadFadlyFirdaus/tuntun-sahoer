@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "config.h"
 #include "shared_state.h"
+#include "ultrasonic.h"
 
 std::atomic<float> g_distanceM{-1.0f};
 std::atomic<uint8_t> g_hazard{0};
@@ -13,8 +14,7 @@ void setup() {
   Serial.println("Tuntun Sahoer boot");
 
   if (!audioBegin()) Serial.println("audio init failed");
-  ts::Phrase siap = ts::singleClip("siap");
-  audioRequest(ts::PlayKind::PrioritySpeech, &siap);
+  ultrasonicBegin();  // says "siap" once the floor distance is learned
 }
 
 void loop() { vTaskDelete(nullptr); }
