@@ -81,6 +81,23 @@ void HazardDetector::learn(float rawM, uint32_t nowMs) {
   }
 }
 
+void HazardDetector::relearn(float d, uint32_t nowMs) {
+  float minFloor = cfg_.obstacleM > cfg_.baselineMinM ? cfg_.obstacleM : cfg_.baselineMinM;
+  bool plausible = d >= minFloor && d <= cfg_.baselineMaxM && fabsf(d - floor_) > cfg_.bandM;
+  if (!plausible) {
+    candActive_ = false;
+    return;
+  }
+  if (!candActive_ || fabsf(d - cand_) > cfg_.bandM) {
+    candActive_ = true;
+    cand_ = d;
+    candSince_ = nowMs;
+  } else if (nowMs - candSince_ >= cfg_.relearnMs) {
+    floor_ = d;
+    candActive_ = false;
+  }
+}
+
 HazardStatus HazardDetector::update(float rawM, uint32_t nowMs) {
   if (!started_) {
     started_ = true;
@@ -101,6 +118,7 @@ HazardStatus HazardDetector::update(float rawM, uint32_t nowMs) {
   float v = speed(d, nowMs);
 
   if (!ready_) learn(rawM, nowMs);
+  if (ready_) relearn(d, nowMs);
   float floorM = ready_ ? floor_ : cfg_.defaultFloorM;
 
   bool fast = d >= 0 && d < cfg_.fastMaxM && v > cfg_.fastSpeedMps;

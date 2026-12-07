@@ -16,6 +16,10 @@ struct HazardConfig {
   float baselineMaxM = 3.5f;
   float defaultFloorM = 2.0f;
   float trackAlpha = 0.01f;    // slow floor tracking while nothing is happening
+  // Re-learn the floor when a reading stays steady (within bandM) outside the floor band for this
+  // long, and is a plausible floor (>= obstacleM and inside [baselineMinM, baselineMaxM]).
+  // Recovers from a bad boot baseline or a posture/tilt change. Close obstacles are never learned.
+  uint32_t relearnMs = 3000;
   uint32_t sensorFailMs = 10000;
 };
 
@@ -40,6 +44,7 @@ class HazardDetector {
   float filter(float rawM);
   float speed(float d, uint32_t nowMs);
   void learn(float rawM, uint32_t nowMs);
+  void relearn(float d, uint32_t nowMs);
 
   HazardConfig cfg_;
   float raw_[3] = {};
@@ -60,6 +65,9 @@ class HazardDetector {
   bool noEcho_ = false;
   uint32_t noEchoSince_ = 0;
   bool dropArmed_ = true;
+  bool candActive_ = false;
+  float cand_ = 0.0f;
+  uint32_t candSince_ = 0;
 };
 
 // Beep interval for the obstacle warning: 100 ms at 0.3 m -> 600 ms at 1.5 m, clamped.

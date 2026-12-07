@@ -161,6 +161,30 @@ void test_beep_interval() {
   TEST_ASSERT_EQUAL_UINT32(600, obstacleBeepIntervalMs(3.0f));
 }
 
+// Review fix: a wrong boot baseline (e.g. a person 1.5 m away) must not lock the device in DropOff.
+void test_relearns_floor_after_bad_boot_baseline() {
+  HazardDetector det;
+  uint32_t t = 0;
+  HazardStatus s = feed(det, 1.5f, 2100, t);  // accepted: 1.5 is inside 1.0-3.5
+  TEST_ASSERT_TRUE(s.baselineReady);
+  s = feed(det, 2.0f, 4000, t);  // real floor, steady
+  TEST_ASSERT_EQUAL(Hazard::None, s.hazard);
+  TEST_ASSERT_FLOAT_WITHIN(0.1f, 2.0f, s.floorM);
+  // A real drop-off afterwards still raises a new event.
+  std::vector<HazardStatus> run = feedAll(det, -1.0f, 400, t);
+  int events = 0;
+  for (const HazardStatus& r : run) events += r.dropOffEvent ? 1 : 0;
+  TEST_ASSERT_EQUAL_INT(1, events);
+}
+
+void test_close_obstacle_is_never_learned_as_floor() {
+  uint32_t t = 0;
+  HazardDetector det = learned(t);
+  HazardStatus s = feed(det, 1.0f, 10000, t);  // standing in front of a wall
+  TEST_ASSERT_EQUAL(Hazard::Obstacle, s.hazard);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 2.0f, s.floorM);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_not_ready_before_window);
@@ -176,5 +200,7 @@ int main() {
   RUN_TEST(test_single_spike_ignored);
   RUN_TEST(test_sensor_fail);
   RUN_TEST(test_beep_interval);
+  RUN_TEST(test_relearns_floor_after_bad_boot_baseline);
+  RUN_TEST(test_close_obstacle_is_never_learned_as_floor);
   return UNITY_END();
 }

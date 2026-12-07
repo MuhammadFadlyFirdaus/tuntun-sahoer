@@ -27,6 +27,8 @@
 #define BEEP_DROP_HZ_1 600
 #define BEEP_DROP_HZ_2 400
 #define BEEP_DROP_MS 150
+#define BEEP_MISSING_CLIP_HZ 300  // played when a priority message clip is missing
+#define BEEP_MISSING_CLIP_MS 120
 
 // ---- Ultrasonic ----
 // Mount the sensor chest-high, tilted 35-40 degrees DOWN so the floor reads ~2 m ahead.

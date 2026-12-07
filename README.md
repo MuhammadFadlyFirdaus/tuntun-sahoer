@@ -25,6 +25,7 @@ Mount the HC-SR04 **chest-high, tilted 35–40° downward** (not 15–20°). At 
 | Button → "orang, depan, satu koma dua meter" | Force scan + distance |
 | Button → "tidak ada apa-apa, …" | Force scan found nothing |
 | "sensor jarak bermasalah" | No ultrasonic echo for 10 s (check wiring) |
+| Three low tones instead of "siap" (or instead of a button answer) | Voice clips missing: run `pio run -t uploadfs` |
 
 Warnings always interrupt camera announcements. Obstacle beeps pause while a button answer is playing. Fast-object and drop-off warnings still interrupt it.
 
@@ -53,7 +54,7 @@ The voice clips live in LittleFS and are uploaded separately from the firmware.
 
 ## Power on
 
-Stand still, facing open floor, until you hear **"siap"** (about 2 s). The device learns the floor distance in that time. If it can't (you're facing a wall, or the sensor is unplugged), it falls back to 2.0 m after 5 s.
+Stand still, facing open floor, until you hear **"siap"** (about 2 s). The device learns the floor distance in that time. If it can't (you're facing a wall, or the sensor is unplugged), it falls back to 2.0 m after 5 s. If the learned floor was wrong (someone stood in front of you) or your posture changes, it re-learns the floor once a steady new reading between 1.5 and 3.5 m holds for 3 s.
 
 ## Add the Edge Impulse model
 
@@ -77,7 +78,7 @@ Better data reduces false alarms. Take more pictures **with the ESP32-CAM itself
 bash tools/make_voice.sh     # regenerate all 24 clips (macOS only)
 ```
 
-You can replace any file with your own recording of the same name. Format: 16 kHz, mono, 16-bit PCM WAV. Run `pio run -t uploadfs` afterwards.
+You can replace any file with your own recording of the same name. Format: 16 kHz, mono, 16-bit PCM WAV, with the audio data starting within the first 4.5 KB of the file (normal WAV files do). Run `pio run -t uploadfs` afterwards.
 
 ## Tuning
 

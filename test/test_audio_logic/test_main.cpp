@@ -58,6 +58,16 @@ void test_wav_truncated() {
   TEST_ASSERT_FALSE(parseWav(w.data(), 20, &info));
 }
 
+// Review fix: a chunk size that runs past the buffer must be rejected, not walked
+// (on the 32-bit device 0xFFFFFFF8 wrapped pos back onto itself: infinite loop).
+void test_wav_rejects_oversized_chunk() {
+  std::vector<uint8_t> w = makeWav(16000, 1, 16, 10, 12);
+  w[40] = 0xF8; w[41] = 0xFF; w[42] = 0xFF; w[43] = 0xFF;  // FLLR size = 0xFFFFFFF8
+  WavInfo info{};
+  TEST_ASSERT_FALSE(parseWav(w.data(), w.size(), &info));
+  TEST_ASSERT_EQUAL_UINT32(0, info.dataOffset);  // out untouched
+}
+
 // ---------- Preempt policy ----------
 void test_preempt_table() {
   using K = PlayKind;
@@ -124,6 +134,7 @@ int main() {
   RUN_TEST(test_wav_skips_unknown_chunks);
   RUN_TEST(test_wav_rejects_format);
   RUN_TEST(test_wav_truncated);
+  RUN_TEST(test_wav_rejects_oversized_chunk);
   RUN_TEST(test_preempt_table);
   RUN_TEST(test_sched_obstacle_cadence);
   RUN_TEST(test_sched_fast_cadence);

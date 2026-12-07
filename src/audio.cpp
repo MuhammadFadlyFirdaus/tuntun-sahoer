@@ -29,6 +29,7 @@ bool gHasPending = false;
 std::atomic<ts::PlayKind> gNow{ts::PlayKind::Idle};
 TaskHandle_t gTask = nullptr;
 bool gFsOk = false;
+bool gMissing = false;  // a clip in the current phrase could not be played
 
 int16_t gBuf[kChunk];
 uint8_t gHeader[kHeaderBytes];
@@ -81,18 +82,21 @@ bool playClip(const char* name) {
   char path[48];
   snprintf(path, sizeof path, "/audio/%s.wav", name);
   if (!gFsOk || !LittleFS.exists(path)) {
-    log_w("clip missing: %s", name);
+    Serial.printf("clip missing: %s (run `pio run -t uploadfs`)\n", name);
+    gMissing = true;
     return true;  // skip, keep going
   }
   File f = LittleFS.open(path, "r");
   if (!f) {
-    log_w("clip missing: %s", name);
+    Serial.printf("clip missing: %s\n", name);
+    gMissing = true;
     return true;
   }
   size_t got = f.read(gHeader, sizeof gHeader);
   ts::WavInfo info{};
   if (!ts::parseWav(gHeader, got, &info)) {
-    log_w("clip invalid (need 16 kHz mono 16-bit PCM): %s", name);
+    Serial.printf("clip invalid (need 16 kHz mono 16-bit PCM): %s\n", name);
+    gMissing = true;
     f.close();
     return true;
   }
@@ -144,8 +148,17 @@ void play(const Request& r) {
       break;
     }
     case K::CameraSpeech:
-    case K::PrioritySpeech:
       playPhrase(r.phrase);
+      break;
+    case K::PrioritySpeech:
+      // "siap", "sensor jarak bermasalah" and button answers must never be silent:
+      // if a clip is missing or invalid, play a distinct low triple tone instead.
+      gMissing = false;
+      if (playPhrase(r.phrase) && gMissing) {
+        for (int i = 0; i < 3; i++) {
+          if (!tone(BEEP_MISSING_CLIP_HZ, BEEP_MISSING_CLIP_MS) || !silence(BEEP_MISSING_CLIP_MS)) return;
+        }
+      }
       break;
     case K::Idle:
       break;
@@ -183,7 +196,7 @@ void audioTask(void*) {
 
 bool audioBegin() {
   gFsOk = LittleFS.begin(false);
-  if (!gFsOk) log_w("LittleFS mount failed: run `pio run -t uploadfs` (beeps still work)");
+  if (!gFsOk) Serial.println("LittleFS mount failed: run `pio run -t uploadfs` (beeps still work)");
 
   i2s_config_t cfg = {};
   cfg.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX);

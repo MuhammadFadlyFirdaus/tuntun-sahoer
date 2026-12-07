@@ -33,6 +33,8 @@ bool parseWav(const uint8_t* buf, size_t len, WavInfo* out) {
       *out = info;
       return true;
     }
+    // Reject sizes that run past the buffer before advancing (32-bit size_t would wrap).
+    if (size > len - pos - 8) return false;
     pos += 8 + (size_t)size + (size & 1);  // chunks are word aligned
   }
   return false;
