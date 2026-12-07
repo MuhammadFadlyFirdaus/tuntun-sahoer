@@ -26,6 +26,7 @@ struct HazardConfig {
 struct HazardStatus {
   Hazard hazard;
   float distanceM;     // filtered; < 0 means no echo
+  float speedMps;      // closing speed (positive = getting closer), 0 when unknown
   bool dropOffEvent;   // true only on the update that enters a new drop-off event
   bool sensorFailed;
   bool baselineReady;
@@ -69,6 +70,9 @@ class HazardDetector {
   float cand_ = 0.0f;
   uint32_t candSince_ = 0;
 };
+
+// HC-SR04 echo pulse width -> metres (speed of sound 343 m/s, round trip). 0 -> -1 (no echo).
+float echoUsToMeters(uint32_t us);
 
 // Beep interval for the obstacle warning: 100 ms at 0.3 m -> 600 ms at 1.5 m, clamped.
 uint32_t obstacleBeepIntervalMs(float distanceM);

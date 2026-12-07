@@ -161,6 +161,22 @@ void test_beep_interval() {
   TEST_ASSERT_EQUAL_UINT32(600, obstacleBeepIntervalMs(3.0f));
 }
 
+void test_fast_object_reports_speed() {
+  uint32_t t = 0;
+  HazardDetector det = learned(t);
+  bool sawSpeed = false;
+  for (float d = 1.95f; d > 1.0f; d -= 0.12f) {
+    HazardStatus s = det.update(d, t);
+    t += kStep;
+    if (s.speedMps > 2.7f && s.speedMps < 3.3f) sawSpeed = true;
+  }
+  TEST_ASSERT_TRUE(sawSpeed);
+}
+
+void test_echo_zero_is_no_echo() { TEST_ASSERT_EQUAL_FLOAT(-1.0f, echoUsToMeters(0)); }
+
+void test_echo_conversion() { TEST_ASSERT_FLOAT_WITHIN(0.005f, 1.0f, echoUsToMeters(5831)); }
+
 // Review fix: a wrong boot baseline (e.g. a person 1.5 m away) must not lock the device in DropOff.
 void test_relearns_floor_after_bad_boot_baseline() {
   HazardDetector det;
@@ -200,6 +216,9 @@ int main() {
   RUN_TEST(test_single_spike_ignored);
   RUN_TEST(test_sensor_fail);
   RUN_TEST(test_beep_interval);
+  RUN_TEST(test_fast_object_reports_speed);
+  RUN_TEST(test_echo_zero_is_no_echo);
+  RUN_TEST(test_echo_conversion);
   RUN_TEST(test_relearns_floor_after_bad_boot_baseline);
   RUN_TEST(test_close_obstacle_is_never_learned_as_floor);
   return UNITY_END();

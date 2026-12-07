@@ -129,6 +129,7 @@ HazardStatus HazardDetector::update(float rawM, uint32_t nowMs) {
   HazardStatus s{};
   s.hazard = fast ? Hazard::Fast : drop ? Hazard::DropOff : obstacle ? Hazard::Obstacle : Hazard::None;
   s.distanceM = d;
+  s.speedMps = v;
 
   bool inBand = d >= 0 && fabsf(d - floorM) <= cfg_.bandM;
   if (s.hazard == Hazard::DropOff && dropArmed_) {
@@ -147,6 +148,8 @@ HazardStatus HazardDetector::update(float rawM, uint32_t nowMs) {
   s.floorM = floorM;
   return s;
 }
+
+float echoUsToMeters(uint32_t us) { return us == 0 ? -1.0f : us * 0.000343f / 2.0f; }
 
 uint32_t obstacleBeepIntervalMs(float distanceM) {
   float d = distanceM < 0.3f ? 0.3f : distanceM > 1.5f ? 1.5f : distanceM;
